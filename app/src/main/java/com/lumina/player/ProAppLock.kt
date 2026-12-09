@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -157,10 +158,13 @@ internal fun ProAppLockGate(
             Box(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp), contentAlignment = Alignment.Center) {
                 Column(
                     Modifier.widthIn(max = 380.dp).fillMaxWidth(),
-                    horizontalAlignment = Alignment.Start,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    Text(if (saving) "Saving app lock…" else "Lumina is locked", style = MaterialTheme.typography.headlineMedium)
+                    Surface(shape = RoundedCornerShape(24.dp), color = colors.primaryContainer) {
+                        Box(Modifier.size(80.dp), contentAlignment = Alignment.Center) { LuminaMark(Mark.Lock, colors.onPrimaryContainer, Modifier.size(36.dp)) }
+                    }
+                    Text(if (saving) "Saving app lock…" else "Lumina is locked", color = colors.onBackground, style = MaterialTheme.typography.headlineMedium)
                     if (saving) {
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                     } else {
@@ -169,7 +173,7 @@ internal fun ProAppLockGate(
                         Button(
                             onClick = { challenge(AppLockChallenge.Unlock) },
                             enabled = pending == null,
-                            modifier = Modifier.heightIn(min = 48.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         ) { Text("Unlock Lumina") }
                         if (keyguard?.isDeviceSecure != true) {
                             TextButton(onClick = {

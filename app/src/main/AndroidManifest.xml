@@ -13,7 +13,9 @@
     <application
         android:label="Lumina Player"
         android:usesCleartextTraffic="false"
-        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+        android:icon="@drawable/lumina_app_icon"
+        android:roundIcon="@drawable/lumina_app_icon"
+        android:theme="@style/LuminaLaunchTheme">
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -53,7 +55,7 @@ internal fun LuminaSettingsScreen(
         Column(Modifier.widthIn(max = 800.dp).fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 ActionMark(Mark.Back, if (current == null) "Back from settings" else "Back to settings", colors.onSurface, close)
-                Text(current?.title ?: "Settings", style = MaterialTheme.typography.titleLarge,
+                Text(current?.title ?: "Settings", color = colors.onBackground, style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.weight(1f).padding(end = 8.dp).semantics { heading() })
             }
             scrollStates.SaveableStateProvider(current?.name ?: "root") {
@@ -65,8 +67,14 @@ internal fun LuminaSettingsScreen(
 
                         LuminaPage.Appearance -> LuminaSection {
                             LuminaChoices("Theme", listOf("System", "Light", "Dark"), mode, setMode)
-                            val accents = listOf("Meadow", "Violet", "Ocean", "Amber")
-                            LuminaChoices("Accent", accents, prefs.getInt("appearance_accent", 0)) { number("appearance_accent", it) }
+                            val accents = listOf("Meadow", "Violet", "Ocean", "Amber", "Custom")
+                            val selected = prefs.getInt("appearance_accent", 0)
+                            LuminaChoices("Accent", accents, if (selected < 0) 4 else selected) {
+                                number("appearance_accent", if (it == 4) prefs.getInt("appearance_custom", 0xFFC7F4A8.toInt()) else it)
+                            }
+                            if (selected < 0) LuminaColorEditor(selected) { value ->
+                                prefs.edit().putInt("appearance_custom", value).putInt("appearance_accent", value).apply(); refresh()
+                            }
                         }
                         LuminaPage.Playback -> LuminaSection {
                             val rotations = listOf(ProScreenMode.Auto, ProScreenMode.Device, ProScreenMode.Portrait, ProScreenMode.LandscapeLeft, ProScreenMode.LandscapeRight)
@@ -202,10 +210,10 @@ private fun LuminaCategoryTile(entry: LuminaPage, modifier: Modifier, onOpen: ()
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LuminaChoices(title: String, labels: List<String>, selected: Int, choose: (Int) -> Unit) {
-    Text(title, style = MaterialTheme.typography.titleSmall)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Text(title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleSmall)
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         labels.forEachIndexed { index, label ->
-            FilterChip(selected == index, { choose(index) }, { Text(label) }, modifier = Modifier.heightIn(min = 48.dp))
+            FilterChip(selected == index, { choose(index) }, { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.heightIn(min = 48.dp), colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primaryContainer, selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer))
         }
     }
 }
@@ -241,21 +249,6 @@ private fun LuminaSettingAction(label: String, onClick: () -> Unit) {
 @Composable
 private fun LuminaCaptionPreferences() {
     val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("lumina_subtitle_tools", 0)
-    val colors = listOf("White", "Yellow", "Mint", "Cyan")
-    val fonts = listOf("System", "Serif", "Mono")
-    var color by remember { mutableIntStateOf(colors.indexOf(prefs.getString("color", "White")).coerceAtLeast(0)) }
-    var font by remember { mutableIntStateOf(fonts.indexOf(prefs.getString("font", "System")).coerceAtLeast(0)) }
-    var size by remember { mutableIntStateOf(prefs.getInt("scale", 100).coerceIn(50, 200)) }
-    var background by remember { mutableIntStateOf(prefs.getInt("background", 35).coerceIn(0, 100)) }
-    var outline by remember { mutableStateOf(prefs.getBoolean("outline", true)) }
-    Text("Subtitle appearance", style = MaterialTheme.typography.titleMedium)
-            LuminaChoices("Font", fonts, font) { font = it; prefs.edit().putString("font", fonts[it]).apply() }
-            LuminaChoices("Color", colors, color) { color = it; prefs.edit().putString("color", colors[it]).apply() }
-            Text("Text size · $size%")
-            LuminaRulerSlider(size.toFloat(), { size = it.toInt() }, valueRange = 50f..200f,
-                onValueChangeFinished = { prefs.edit().putInt("scale", size).apply() })
-            Text("Background · $background%")
-            LuminaRulerSlider(background.toFloat(), { background = it.toInt() }, valueRange = 0f..100f,
-                onValueChangeFinished = { prefs.edit().putInt("background", background).apply() })
-            LuminaToggle("Outline", outline) { outline = it; prefs.edit().putBoolean("outline", it).apply() }
+    var style by remember { mutableStateOf(readLuminaSubtitleStyle(prefs)) }
+    LuminaSubtitleAppearance(style) { style = it; writeLuminaSubtitleStyle(prefs, it) }
 }

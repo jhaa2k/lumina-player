@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.media.audiofx.Equalizer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -29,6 +30,12 @@ private val curves = linkedMapOf(
     "Voice" to listOf(-4, -1, 3, 4, -2),
     "Cinema" to listOf(4, 1, -1, 3, 2),
     "Night" to listOf(-5, -2, 1, 2, -3),
+    "Rock" to listOf(5, 2, -2, 3, 5),
+    "Pop" to listOf(-1, 2, 4, 2, -1),
+    "Jazz" to listOf(3, 1, -1, 2, 3),
+    "Classical" to listOf(4, 1, 0, 2, 4),
+    "Treble" to listOf(-2, -1, 0, 4, 6),
+    "Podcast" to listOf(-5, -1, 4, 3, -2),
 )
 internal val luminaEqPresetNames: Set<String> = curves.keys + customPreset
 
@@ -38,13 +45,28 @@ internal data class LuminaEqProfile(
     val gains: List<Int> = List(frequencies.size) { 0 },
 )
 
+private fun userEqPresets(prefs: SharedPreferences): Map<String, List<Int>> = runCatching {
+    val json = org.json.JSONObject(prefs.getString("user_presets", "{}") ?: "{}")
+    json.keys().asSequence().take(50).mapNotNull { key ->
+        val array = json.optJSONArray(key)
+        if (key.isBlank() || key in luminaEqPresetNames || array == null || array.length() != frequencies.size) null
+        else key to frequencies.indices.map { array.optInt(it).coerceIn(-10, 10) }
+    }.toMap()
+}.getOrDefault(emptyMap())
+
+private fun saveUserEqPresets(prefs: SharedPreferences, values: Map<String, List<Int>>) {
+    val json = org.json.JSONObject()
+    values.forEach { (name, gains) -> json.put(name, org.json.JSONArray(gains)) }
+    prefs.edit().putString("user_presets", json.toString()).apply()
+}
+
 private fun readEqProfile(prefs: SharedPreferences): LuminaEqProfile {
     val preset = runCatching { prefs.getString(LuminaEqPresetKey, "Flat") }.getOrNull()
-        ?.takeIf { it in luminaEqPresetNames } ?: "Flat"
+        ?.takeIf { it in luminaEqPresetNames || it in userEqPresets(prefs) } ?: "Flat"
     return LuminaEqProfile(
         enabled = runCatching { prefs.getBoolean(LuminaEqEnabledKey, false) }.getOrDefault(false),
         preset = preset,
-        gains = curves[preset] ?: frequencies.indices.map { index ->
+        gains = curves[preset] ?: userEqPresets(prefs)[preset] ?: frequencies.indices.map { index ->
             runCatching { prefs.getInt(luminaEqGainKey(index), 0) }.getOrDefault(0).coerceIn(-10, 10)
         },
     )
@@ -143,6 +165,10 @@ internal fun LuminaEqualizerSheet(session: LuminaEqSession? = null, onClose: () 
     val prefs = remember(context) { context.getSharedPreferences(LuminaEqPrefs, Context.MODE_PRIVATE) }
     var profile by remember(prefs) { mutableStateOf(readEqProfile(prefs)) }
     var pending by remember(prefs) { mutableStateOf(false) }
+    var saved by remember(prefs) { mutableStateOf(userEqPresets(prefs)) }
+    var naming by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
     fun commit(value: LuminaEqProfile, resetCustom: Boolean = false) {
         pending = false
         profile = value
@@ -176,8 +202,8 @@ internal fun LuminaEqualizerSheet(session: LuminaEqSession? = null, onClose: () 
                     modifier = Modifier.semantics { contentDescription = "Enable equalizer" },
                 )
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for ((name, values) in curves) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((name, values) in curves + saved) {
                     FilterChip(
                         selected = profile.preset == name,
                         onClick = { commit(profile.copy(preset = name, gains = values)) },
@@ -197,6 +223,10 @@ internal fun LuminaEqualizerSheet(session: LuminaEqSession? = null, onClose: () 
                     },
                     label = { Text(customPreset) },
                 )
+            }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { name = ""; naming = true }, enabled = saved.size < 50) { Text("Save preset") }
+                TextButton(onClick = { deleting = true }, enabled = profile.preset in saved) { Text("Delete preset") }
             }
             for ((index, frequency) in frequencies.withIndex()) {
                 val label = when (index) { 3 -> "3.6 kHz"; 4 -> "14 kHz"; else -> "$frequency Hz" }
@@ -230,4 +260,26 @@ internal fun LuminaEqualizerSheet(session: LuminaEqSession? = null, onClose: () 
             }
         }
     }
+    if (naming) {
+        val clean = name.trim()
+        val valid = clean.isNotEmpty() && clean.length <= 32 && (curves.keys + customPreset + saved.keys).none { it.equals(clean, true) }
+        AlertDialog(onDismissRequest = { naming = false }, title = { Text("Save equalizer preset") },
+            text = { OutlinedTextField(name, { if (it.length <= 32) name = it }, label = { Text("Unique preset name") }, singleLine = true, isError = clean.isNotEmpty() && !valid) },
+            confirmButton = { TextButton(enabled = valid, onClick = {
+                saved = saved + (clean to profile.gains.toList())
+                saveUserEqPresets(prefs, saved)
+                commit(profile.copy(preset = clean))
+                naming = false
+            }) { Text("Save") } }, dismissButton = { TextButton(onClick = { naming = false }) { Text("Cancel") } })
+    }
+    if (deleting) AlertDialog(onDismissRequest = { deleting = false }, title = { Text("Delete preset?") },
+        text = { Text("Remove ${profile.preset}? Current gains will remain as Custom.") },
+        confirmButton = { TextButton(onClick = {
+            val removed = profile.preset
+            commit(profile.copy(preset = customPreset))
+            saved = saved - removed
+            saveUserEqPresets(prefs, saved)
+            deleting = false
+        }) { Text("Delete") } }, dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } })
+
 }

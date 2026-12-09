@@ -55,6 +55,7 @@ internal fun LuminaTransport(
     showTime: Boolean = true,
     showBuffered: Boolean = true,
     onScrubbingChanged: (Boolean) -> Unit = {},
+    opacity: Float = .8f,
 ) {
     var playing by remember(player) { mutableStateOf(false) }
     var position by remember(player) { mutableLongStateOf(player.currentPosition.coerceAtLeast(0L)) }
@@ -101,8 +102,8 @@ internal fun LuminaTransport(
         return true
     }
     val interval = skipSeconds.coerceIn(1, 120) * 1000L
-    val scrim = Color.Black.copy(alpha = if (highContrast) .96f else .76f)
-    val pill = Color(0xFF171B1D).copy(alpha = if (highContrast) .96f else .83f)
+    val scrim = Color.Black.copy(alpha = if (highContrast) .96f else opacity)
+    val pill = Color(0xFF171B1D).copy(alpha = if (highContrast) .96f else opacity)
     Box(modifier.fillMaxSize()) {
         Row(
             Modifier.align(Alignment.Center)
@@ -119,7 +120,7 @@ internal fun LuminaTransport(
                 if (playing) Mark.Pause else Mark.Play,
                 if (playing) "Pause" else "Play",
                 player.isCommandAvailable(Player.COMMAND_PLAY_PAUSE),
-                if (compact) 54.dp else 64.dp, accent,
+                if (compact) 48.dp else 56.dp, accent,
             ) {
                 if (playing) player.pause() else {
                     if (player.playbackState == Player.STATE_ENDED &&

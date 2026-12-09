@@ -20,6 +20,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.material3.FilterChip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -74,12 +79,12 @@ import kotlin.math.roundToInt
 private const val PRO_SUBTITLE_MAX_BYTES = 4 * 1024 * 1024
 private const val PRO_SUBTITLE_MAX_OFFSET = 60_000
 private val proSubtitleEncodings = listOf("Auto", "UTF-8", "UTF-16LE", "UTF-16BE", "windows-1252", "ISO-8859-1", "Shift_JIS", "GB18030")
-private val proSubtitleFonts = listOf("System", "Serif", "Mono")
-private val proSubtitleColors = listOf("White", "Yellow", "Mint", "Cyan")
+private val proSubtitleFonts = listOf("System", "Serif", "Mono", "Condensed", "Rounded")
+private val proSubtitleColors = listOf("White", "Yellow", "Mint", "Cyan", "Custom")
 private val proSubtitleAnchors = listOf("Bottom", "Top", "Custom")
 
 private data class ProSubtitleLoad(val document: Uri, val charset: String, val delay: Int)
-private data class ProSubtitleStyle(
+internal data class ProSubtitleStyle(
     val font: String = "System",
     val scale: Int = 100,
     val color: String = "White",
@@ -90,20 +95,24 @@ private data class ProSubtitleStyle(
     val shadow: Boolean = false,
     val bold: Boolean = false,
     val italic: Boolean = false,
+    val customInk: Int = NativeColor.WHITE,
+    val customBackground: Int = NativeColor.BLACK,
+    val customEdge: Int = NativeColor.BLACK,
 ) {
     fun captionStyle(): CaptionStyleCompat {
-        val typeface = when (font) { "Serif" -> Typeface.SERIF; "Mono" -> Typeface.MONOSPACE; else -> Typeface.DEFAULT }
+        val typeface = when (font) { "Serif" -> Typeface.SERIF; "Mono" -> Typeface.MONOSPACE; "Condensed" -> Typeface.create("sans-serif-condensed", 0); "Rounded" -> Typeface.create("sans-serif", 0); else -> Typeface.DEFAULT }
         val weight = (if (bold) Typeface.BOLD else 0) or (if (italic) Typeface.ITALIC else 0)
         val ink = when (color) {
             "Yellow" -> 0xFFFFEB93.toInt()
             "Mint" -> 0xFFBFFFE0.toInt()
             "Cyan" -> 0xFFAEEEFF.toInt()
+            "Custom" -> customInk
             else -> NativeColor.WHITE
         }
         return CaptionStyleCompat(
-            ink, NativeColor.argb(background * 255 / 100, 0, 0, 0), NativeColor.TRANSPARENT,
+            ink, (customBackground and 0xffffff) or ((background * 255 / 100) shl 24), NativeColor.TRANSPARENT,
             when { outline -> CaptionStyleCompat.EDGE_TYPE_OUTLINE; shadow -> CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW; else -> CaptionStyleCompat.EDGE_TYPE_NONE },
-            NativeColor.BLACK, Typeface.create(typeface, weight),
+            customEdge, Typeface.create(typeface, weight),
         )
     }
 }
@@ -159,31 +168,15 @@ fun ProSubtitleControls(
     mediaUri: Uri? = null,
     controlsAreVisible: Boolean = false,
     rememberTrack: Boolean = true,
+    embeddedView: SubtitleView? = null,
 ) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("lumina_subtitle_tools", Context.MODE_PRIVATE) }
     val itemKey = remember(mediaUri, rememberTrack) { proSubtitleMediaKey(mediaUri).takeIf { rememberTrack } }
-    var style by remember(prefs) {
-        mutableStateOf(ProSubtitleStyle(
-            font = prefs.getString("font", "System").takeIf { it in proSubtitleFonts } ?: "System",
-            scale = prefs.getInt("scale", 100).coerceIn(50, 200),
-            color = prefs.getString("color", "White").takeIf { it in proSubtitleColors } ?: "White",
-            background = prefs.getInt("background", 35).coerceIn(0, 100),
-            anchor = prefs.getString("anchor", "Bottom").takeIf { it in proSubtitleAnchors } ?: "Bottom",
-            fraction = prefs.getInt("fraction", 78).coerceIn(8, 85),
-            outline = prefs.getBoolean("outline", true),
-            shadow = prefs.getBoolean("shadow", false),
-            bold = prefs.getBoolean("bold", false),
-            italic = prefs.getBoolean("italic", false),
-        ))
-    }
+    var style by remember(prefs) { mutableStateOf(readLuminaSubtitleStyle(prefs)) }
     fun applyStyle(value: ProSubtitleStyle) {
         style = value
-        prefs.edit().putString("font", value.font).putInt("scale", value.scale)
-            .putString("color", value.color).putInt("background", value.background)
-            .putString("anchor", value.anchor).putInt("fraction", value.fraction)
-            .putBoolean("outline", value.outline).putBoolean("shadow", value.shadow)
-            .putBoolean("bold", value.bold).putBoolean("italic", value.italic).apply()
+        writeLuminaSubtitleStyle(prefs, value)
     }
     var track by remember(player) { mutableStateOf<ProSubtitleTrack?>(null) }
     var document by remember(player) { mutableStateOf<Uri?>(null) }
@@ -283,6 +276,14 @@ fun ProSubtitleControls(
     }
     val matched by remember(player) { derivedStateOf { track?.at(position - delayMs).orEmpty() } }
     val fontScale = LocalDensity.current.fontScale
+    SideEffect {
+        embeddedView?.let {
+            it.setApplyEmbeddedStyles(false)
+            it.setStyle(style.captionStyle())
+            it.setFractionalTextSize((.047f * fontScale * style.scale / 100f).coerceIn(.016f, .16f))
+            it.setBottomPaddingFraction(if (controlsAreVisible) .20f else .08f)
+        }
+    }
     if (active) {
         val line = when (style.anchor) { "Top" -> .10f; "Custom" -> style.fraction / 100f; else -> if (controlsAreVisible) .72f else .92f }
         val cue = remember(matched, line, style.anchor) {
@@ -342,7 +343,7 @@ fun ProSubtitleControls(
                     if (chosen != null) pending = ProSubtitleLoad(chosen, selected, delayMs)
                 }
                 Text("Sync offset · positive shows captions later")
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(enabled = active, onClick = { setDelay(delayMs - 50) }) { Text("−50 ms") }
                     TextButton(enabled = active, onClick = { setDelay(delayMs + 50) }) { Text("+50 ms") }
                     TextButton(enabled = active, onClick = { setDelay(0) }) { Text("Reset") }
@@ -370,25 +371,7 @@ fun ProSubtitleControls(
                     maxLines = 4, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
                 )
 
-                Text("Appearance", style = MaterialTheme.typography.titleSmall)
-                ProSubtitleOptions("Font", style.font, proSubtitleFonts) { applyStyle(style.copy(font = it)) }
-                ProSubtitleOptions("Text color", style.color, proSubtitleColors) { applyStyle(style.copy(color = it)) }
-                ProSubtitleOptions("Position", style.anchor, proSubtitleAnchors) { applyStyle(style.copy(anchor = it)) }
-                if (style.anchor == "Custom") {
-                    Text("Position ${style.fraction}% from top")
-                    LuminaRulerSlider(value = style.fraction.toFloat(), onValueChange = { applyStyle(style.copy(fraction = it.roundToInt())) }, valueRange = 8f..85f)
-                }
-                Text("Size ${style.scale}%")
-                LuminaRulerSlider(value = style.scale.toFloat(), onValueChange = {
-                    applyStyle(style.copy(scale = (it / 5).roundToInt() * 5))
-                }, valueRange = 50f..200f, steps = 29)
-                Text("Background ${style.background}%")
-                LuminaRulerSlider(value = style.background.toFloat(), onValueChange = { applyStyle(style.copy(background = it.roundToInt())) }, valueRange = 0f..100f)
-                ProSubtitleSwitch("Bold", style.bold) { applyStyle(style.copy(bold = it)) }
-                ProSubtitleSwitch("Italic", style.italic) { applyStyle(style.copy(italic = it)) }
-                ProSubtitleSwitch("Outline", style.outline) { applyStyle(style.copy(outline = it, shadow = if (it) false else style.shadow)) }
-                ProSubtitleSwitch("Shadow", style.shadow) { applyStyle(style.copy(shadow = it, outline = if (it) false else style.outline)) }
-                TextButton(onClick = { applyStyle(ProSubtitleStyle()) }) { Text("Reset appearance") }
+                LuminaSubtitleAppearance(style, ::applyStyle)
             }
         },
         confirmButton = { Button(onClick = onDismiss) { Text("Done") } },
@@ -397,14 +380,9 @@ fun ProSubtitleControls(
 
 @Composable
 private fun ProSubtitleOptions(label: String, value: String, options: List<String>, onSelect: (String) -> Unit) {
-    var show by remember { mutableStateOf(false) }
-    Box {
-        OutlinedButton(onClick = { show = true }) { Text("$label: $value") }
-        DropdownMenu(expanded = show, onDismissRequest = { show = false }) {
-            options.forEach { option ->
-                DropdownMenuItem(text = { Text(option) }, onClick = { show = false; onSelect(option) })
-            }
-        }
+    Text(label, style = MaterialTheme.typography.labelLarge)
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { option -> FilterChip(value == option, { onSelect(option) }, { Text(option) }) }
     }
 }
 
@@ -414,4 +392,63 @@ private fun ProSubtitleSwitch(label: String, value: Boolean, onChange: (Boolean)
         Text(label)
         Switch(checked = value, onCheckedChange = onChange)
     }
+}
+
+internal fun readLuminaSubtitleStyle(prefs: android.content.SharedPreferences): ProSubtitleStyle = ProSubtitleStyle(
+            font = prefs.getString("font", "System").takeIf { it in proSubtitleFonts } ?: "System",
+            scale = prefs.getInt("scale", 100).coerceIn(50, 200),
+            color = prefs.getString("color", "White").takeIf { it in proSubtitleColors } ?: "White",
+            background = prefs.getInt("background", 35).coerceIn(0, 100),
+            anchor = prefs.getString("anchor", "Bottom").takeIf { it in proSubtitleAnchors } ?: "Bottom",
+            fraction = prefs.getInt("fraction", 78).coerceIn(8, 85),
+            outline = prefs.getBoolean("outline", true),
+            shadow = prefs.getBoolean("shadow", false),
+            bold = prefs.getBoolean("bold", false),
+            italic = prefs.getBoolean("italic", false),
+            customInk = prefs.getInt("custom_ink", NativeColor.WHITE),
+            customBackground = prefs.getInt("custom_background", NativeColor.BLACK),
+            customEdge = prefs.getInt("custom_edge", NativeColor.BLACK),
+        )
+
+internal fun writeLuminaSubtitleStyle(prefs: android.content.SharedPreferences, value: ProSubtitleStyle) {
+    prefs.edit().putString("font", value.font).putInt("scale", value.scale)
+        .putString("color", value.color).putInt("background", value.background)
+        .putString("anchor", value.anchor).putInt("fraction", value.fraction)
+        .putBoolean("outline", value.outline).putBoolean("shadow", value.shadow)
+        .putBoolean("bold", value.bold).putBoolean("italic", value.italic)
+        .putInt("custom_ink", value.customInk).putInt("custom_background", value.customBackground)
+        .putInt("custom_edge", value.customEdge).apply()
+}
+
+@Composable
+internal fun LuminaSubtitleAppearance(style: ProSubtitleStyle, onStyle: (ProSubtitleStyle) -> Unit) {
+                Text("Appearance", style = MaterialTheme.typography.titleSmall)
+                ProSubtitleOptions("Font", style.font, proSubtitleFonts) { onStyle(style.copy(font = it)) }
+                ProSubtitleOptions("Text color", style.color, proSubtitleColors) { onStyle(style.copy(color = it)) }
+                if (style.color == "Custom") LuminaColorEditor(style.customInk) { onStyle(style.copy(customInk = it)) }
+                var colorTarget by remember { mutableStateOf("") }
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Background", "Edge").forEach { target -> FilterChip(colorTarget == target, { colorTarget = if (colorTarget == target) "" else target }, { Text(target + " color") }) }
+                }
+                if (colorTarget.isNotEmpty()) androidx.compose.runtime.key(colorTarget) {
+                    LuminaColorEditor(if (colorTarget == "Background") style.customBackground else style.customEdge) {
+                        onStyle(if (colorTarget == "Background") style.copy(customBackground = it) else style.copy(customEdge = it))
+                    }
+                }
+                ProSubtitleOptions("Position", style.anchor, proSubtitleAnchors) { onStyle(style.copy(anchor = it)) }
+                if (style.anchor == "Custom") {
+                    Text("Position ${style.fraction}% from top")
+                    LuminaRulerSlider(value = style.fraction.toFloat(), onValueChange = { onStyle(style.copy(fraction = it.roundToInt())) }, valueRange = 8f..85f)
+                }
+                Text("Size ${style.scale}%")
+                LuminaRulerSlider(value = style.scale.toFloat(), onValueChange = {
+                    onStyle(style.copy(scale = (it / 5).roundToInt() * 5))
+                }, valueRange = 50f..200f, steps = 29)
+                Text("Background ${style.background}%")
+                LuminaRulerSlider(value = style.background.toFloat(), onValueChange = { onStyle(style.copy(background = it.roundToInt())) }, valueRange = 0f..100f)
+                ProSubtitleSwitch("Bold", style.bold) { onStyle(style.copy(bold = it)) }
+                ProSubtitleSwitch("Italic", style.italic) { onStyle(style.copy(italic = it)) }
+                ProSubtitleSwitch("Outline", style.outline) { onStyle(style.copy(outline = it, shadow = if (it) false else style.shadow)) }
+                ProSubtitleSwitch("Shadow", style.shadow) { onStyle(style.copy(shadow = it, outline = if (it) false else style.outline)) }
+                TextButton(onClick = { onStyle(ProSubtitleStyle()) }) { Text("Reset appearance") }
 }

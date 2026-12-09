@@ -255,7 +255,7 @@ private fun App(external: Uri?, backgroundAudio: ProBackgroundAudio, appLock: Pr
             }, onCollections = { showCollections = true }, incognito = privateSession,
                 onAppearance = {
                     mode = prefs.getInt("theme", 0).coerceIn(0, 2)
-                    accent = prefs.getInt("appearance_accent", 0).coerceIn(0, 3)
+                    accent = prefs.getInt("appearance_accent", 0)
                 },
                 onIncognito = {
                     privateSession = !privateSession
@@ -1108,7 +1108,7 @@ private fun PlayerScreen(
                 modifier = Modifier.matchParentSize(),
                 accent = playerAccent, highContrast = highContrast,
                 compact = controls.compact || shortPlayer, showTime = controls.time, showBuffered = controls.buffered,
-                onInteraction = ::showOverlay, onScrubbingChanged = { scrubbing = it },
+                onInteraction = ::showOverlay, onScrubbingChanged = { scrubbing = it }, opacity = controls.opacity / 100f,
             )
         }
         val overlay = hud
@@ -1123,10 +1123,17 @@ private fun PlayerScreen(
             }
         }
         AnimatedVisibility(visible = !pip && !locked && (controlsVisible || playbackFailed || showPlayerMenu), enter = fadeIn(), exit = fadeOut()) {
-            Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = if (highContrast) 0.98f else 0.88f), Color.Transparent)))) {
+            Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = if (highContrast) 0.98f else controls.opacity / 100f), Color.Transparent)))) {
                 Row(Modifier.fillMaxWidth().safeDrawingPadding().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     ActionMark(Mark.Back, "Back to library", Color.White, onBack)
-                    Text(title, modifier = Modifier.weight(1f).padding(horizontal = 3.dp), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                    Text(title, modifier = Modifier.weight(1f).padding(horizontal = 3.dp), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                    if (!narrowToolbar && controls.quick != "Off") {
+                        val mark = when (controls.quick) { "Captions" -> Mark.Captions; "Equalizer" -> Mark.Equalizer; "Audio" -> Mark.Sound; else -> Mark.Play }
+                        ActionMark(mark, controls.quick, playerAccent) {
+                            showOverlay()
+                            when (controls.quick) { "Captions" -> showProSubtitle = true; "Equalizer" -> showEq = true; "Audio" -> showAudioTracks = true; else -> showProPlayback = true }
+                        }
+                    }
                     if (!narrowToolbar) ActionMark(Mark.Rotate, "Rotate video or screen", Color.White) { showRotate = true }
                     ActionMark(Mark.Lock, "Lock controls", Color.White) { setTouchLock(true) }
                     if (!narrowToolbar) ActionMark(if (immersive) Mark.Collapse else Mark.Expand, if (immersive) "Exit fullscreen" else "Fullscreen", Color.White) { immersive = !immersive }
@@ -1240,7 +1247,7 @@ private fun PlayerScreen(
         }
         CompositionLocalProvider(LocalLuminaRuler provides controls.ticks) {
             ProSubtitleControls(player, showProSubtitle, { showProSubtitle = false }, Modifier.matchParentSize(),
-                mediaUri = uri, controlsAreVisible = controlsVisible, rememberTrack = !incognito)
+                mediaUri = uri, controlsAreVisible = controlsVisible, rememberTrack = !incognito, embeddedView = nativeView?.subtitleView)
         }
     }
     CompositionLocalProvider(LocalLuminaRuler provides controls.ticks) {
