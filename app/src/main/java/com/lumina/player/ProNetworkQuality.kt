@@ -81,7 +81,7 @@ fun ProNetworkQualityDialog(player: Player, onDismiss: () -> Unit) {
     val choices = remember(tracks) { proNetworkRenditions(tracks) }
     val active = choices.filter { it.active }
     val selection = settings.overrides.values.firstOrNull { it.type == C.TRACK_TYPE_VIDEO }
-    val selectedChoice = choices.firstOrNull { it.group == selection?.mediaTrackGroup && selection.trackIndices == listOf(it.index) }
+    val selectedChoice = choices.firstOrNull { it.group == selection?.mediaTrackGroup && selection?.trackIndices == listOf(it.index) }
     fun choose(item: ProNetworkRendition?) {
         val builder = player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO)
         if (item != null) builder.setOverrideForType(TrackSelectionOverride(item.group, item.index))
