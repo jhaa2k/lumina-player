@@ -61,6 +61,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.text.Cue
+import androidx.media3.common.text.CueGroup
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.SubtitleView
@@ -99,6 +100,7 @@ internal data class ProSubtitleStyle(
     val customInk: Int = NativeColor.WHITE,
     val customBackground: Int = NativeColor.BLACK,
     val customEdge: Int = NativeColor.BLACK,
+    val align: String = "Center", val textOpacity: Int = 100,
 ) {
     fun captionStyle(): CaptionStyleCompat {
         val typeface = when (font) { "Serif" -> Typeface.SERIF; "Mono" -> Typeface.MONOSPACE; "Condensed" -> Typeface.create("sans-serif-condensed", 0); "Rounded" -> Typeface.create("sans-serif", 0); else -> Typeface.DEFAULT }
@@ -111,7 +113,7 @@ internal data class ProSubtitleStyle(
             else -> NativeColor.WHITE
         }
         return CaptionStyleCompat(
-            ink, (customBackground and 0xffffff) or ((background * 255 / 100) shl 24), NativeColor.TRANSPARENT,
+            (ink and 0xffffff) or ((textOpacity * 255 / 100) shl 24), (customBackground and 0xffffff) or ((background * 255 / 100) shl 24), NativeColor.TRANSPARENT,
             when { outline -> CaptionStyleCompat.EDGE_TYPE_OUTLINE; shadow -> CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW; else -> CaptionStyleCompat.EDGE_TYPE_NONE },
             customEdge, Typeface.create(typeface, weight),
         )
@@ -277,6 +279,19 @@ fun ProSubtitleControls(
     }
     val matched by remember(player) { derivedStateOf { track?.at(position - delayMs).orEmpty() } }
     val fontScale = LocalDensity.current.fontScale
+    var embeddedCues by remember(player) { mutableStateOf(player.currentCues.cues) }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener { override fun onCues(cueGroup: CueGroup) { embeddedCues = cueGroup.cues } }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener) }
+    }
+    val customEmbedded = !active && embeddedCues.isNotEmpty() && embeddedCues.all { it.text != null && it.bitmap == null }
+    val replaceEmbedded = customEmbedded && (style.anchor != "Bottom" || style.align != "Center")
+    DisposableEffect(embeddedView, active, replaceEmbedded) {
+        val old = embeddedView?.visibility
+        if (active || replaceEmbedded) embeddedView?.visibility = android.view.View.INVISIBLE
+        onDispose { if (old != null) embeddedView?.visibility = old }
+    }
     SideEffect {
         embeddedView?.let {
             it.setApplyEmbeddedStyles(false)
@@ -285,11 +300,12 @@ fun ProSubtitleControls(
             it.setBottomPaddingFraction(if (controlsAreVisible) .20f else .08f)
         }
     }
-    if (active) {
+    if (active || replaceEmbedded) {
         val line = when (style.anchor) { "Top" -> .10f; "Custom" -> style.fraction / 100f; else -> if (controlsAreVisible) .72f else .92f }
-        val cue = remember(matched, line, style.anchor) {
-            if (matched.isEmpty()) emptyList()
-            else listOf(Cue.Builder().setText(matched).setTextAlignment(Layout.Alignment.ALIGN_CENTER)
+        val text = if (active) matched else embeddedCues.joinToString("\n") { it.text.toString() }
+        val cue = remember(text, line, style.anchor, style.align) {
+            if (text.isEmpty()) emptyList()
+            else listOf(Cue.Builder().setText(text).setTextAlignment(when (style.align) { "Left" -> Layout.Alignment.ALIGN_NORMAL; "Right" -> Layout.Alignment.ALIGN_OPPOSITE; else -> Layout.Alignment.ALIGN_CENTER })
                 .setPosition(.5f).setPositionAnchor(Cue.ANCHOR_TYPE_MIDDLE).setSize(.90f)
                 .setLine(line, Cue.LINE_TYPE_FRACTION)
                 .setLineAnchor(if (style.anchor == "Top") Cue.ANCHOR_TYPE_START else Cue.ANCHOR_TYPE_END).build())
@@ -409,6 +425,8 @@ internal fun readLuminaSubtitleStyle(prefs: android.content.SharedPreferences): 
             customInk = prefs.getInt("custom_ink", NativeColor.WHITE),
             customBackground = prefs.getInt("custom_background", NativeColor.BLACK),
             customEdge = prefs.getInt("custom_edge", NativeColor.BLACK),
+            align = prefs.getString("align", "Center")?.takeIf { it in listOf("Left", "Center", "Right") } ?: "Center",
+            textOpacity = prefs.getInt("text_opacity", 100).coerceIn(10, 100),
         )
 
 internal fun writeLuminaSubtitleStyle(prefs: android.content.SharedPreferences, value: ProSubtitleStyle) {
@@ -418,12 +436,17 @@ internal fun writeLuminaSubtitleStyle(prefs: android.content.SharedPreferences, 
         .putBoolean("outline", value.outline).putBoolean("shadow", value.shadow)
         .putBoolean("bold", value.bold).putBoolean("italic", value.italic)
         .putInt("custom_ink", value.customInk).putInt("custom_background", value.customBackground)
-        .putInt("custom_edge", value.customEdge).apply()
+        .putInt("custom_edge", value.customEdge).putString("align", value.align).putInt("text_opacity", value.textOpacity).apply()
 }
 
 @Composable
 internal fun LuminaSubtitleAppearance(style: ProSubtitleStyle, onStyle: (ProSubtitleStyle) -> Unit) {
                 Text("Appearance", style = MaterialTheme.typography.titleSmall)
+                AndroidView(factory = { SubtitleView(it) }, update = { preview ->
+                    preview.setStyle(style.captionStyle())
+                    preview.setFractionalTextSize((.15f * style.scale / 100f).coerceIn(.075f, .30f))
+                    preview.setCues(listOf(Cue.Builder().setText("Lumina • Subtitle preview").build()))
+                }, modifier = Modifier.fillMaxWidth().height(100.dp).background(Color(0xFF29352E)))
                 ProSubtitleOptions("Font", style.font, proSubtitleFonts) { onStyle(style.copy(font = it)) }
                 ProSubtitleOptions("Text color", style.color, proSubtitleColors) { onStyle(style.copy(color = it)) }
                 if (style.color == "Custom") LuminaColorEditor(style.customInk) { onStyle(style.copy(customInk = it)) }
@@ -441,6 +464,9 @@ internal fun LuminaSubtitleAppearance(style: ProSubtitleStyle, onStyle: (ProSubt
                     Text("Position ${style.fraction}% from top")
                     LuminaRulerSlider(value = style.fraction.toFloat(), onValueChange = { onStyle(style.copy(fraction = it.roundToInt())) }, valueRange = 8f..85f)
                 }
+                ProSubtitleOptions("Alignment", style.align, listOf("Left", "Center", "Right")) { onStyle(style.copy(align = it)) }
+                Text("Text opacity ${style.textOpacity}%")
+                LuminaRulerSlider(style.textOpacity.toFloat(), { onStyle(style.copy(textOpacity = it.toInt())) }, valueRange = 10f..100f)
                 Text("Size ${style.scale}%")
                 LuminaRulerSlider(value = style.scale.toFloat(), onValueChange = {
                     onStyle(style.copy(scale = (it / 5).roundToInt() * 5))

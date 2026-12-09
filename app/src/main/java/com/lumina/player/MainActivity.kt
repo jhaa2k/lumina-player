@@ -789,13 +789,15 @@ private fun PlayerScreen(
     var showPictureSound by remember { mutableStateOf(false) }
     var showCustomize by remember { mutableStateOf(false) }
     var showAudioTracks by remember { mutableStateOf(false) }
+    var showGoTo by remember { mutableStateOf(false) }
+    var showVideoInfo by remember { mutableStateOf(false) }
     var screenMode by rememberSaveable { mutableStateOf(ProScreenMode.values().firstOrNull {
         it != ProScreenMode.Locked && it.name == preferences.getString("screen_default", "Auto")
     } ?: ProScreenMode.Auto) }
     val originalOrientation = remember(activity) { activity?.requestedOrientation }
     var controls by remember { mutableStateOf(luminaControlOptions(preferences)) }
     val highContrast = controls.contrast
-    val playerAccent = luminaAccent(preferences.getInt("appearance_accent", 0), dark = true)
+    val playerAccent = luminaAccent(if (controls.accent == 0) preferences.getInt("appearance_accent", 0) else controls.accent, dark = true)
     val saveAngle = !incognito && preferences.getBoolean("pro_remember_angle", true)
     val angleKey = remember(uri) { rotationKey(uri) }
     var videoAngle by rememberSaveable(uri.toString()) { mutableIntStateOf(if (saveAngle) preferences.getInt(angleKey, 0).takeIf { it in listOf(0,90,180,270) } ?: 0 else 0) }
@@ -895,9 +897,9 @@ private fun PlayerScreen(
         }
     }
     val toolsOpen = showPlayerMenu || showEq || showRotate || showProPlayback || showProSubtitle ||
-        showQueue || showPictureSound || showGestureSettings || showCustomize || showAudioTracks
+        showQueue || showPictureSound || showGestureSettings || showCustomize || showAudioTracks || showGoTo || showVideoInfo
     LaunchedEffect(controlsVisible, controlsPulse, activelyPlaying, scrubbing, controls, toolsOpen, pip) {
-        if (controlsVisible && !toolsOpen && !scrubbing && !pip && (activelyPlaying || !controls.paused)) {
+        if (controls.hideSeconds > 0 && controlsVisible && !toolsOpen && !scrubbing && !pip && (activelyPlaying || !controls.paused)) {
             delay(controls.hideSeconds * 1000L)
             controlsVisible = false
             playerDebug(ctx, "Overlay auto-hidden")
@@ -914,6 +916,8 @@ private fun PlayerScreen(
             showPictureSound = false
             showCustomize = false
             showAudioTracks = false
+            showGoTo = false
+            showVideoInfo = false
             showGestureSettings = false
             window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = originalBrightness } }
             controlsVisible = false
@@ -989,6 +993,14 @@ private fun PlayerScreen(
     }
     BackHandler { if (locked) setTouchLock(false) else onBack() }
 
+    fun openQuick(label: String) {
+        showOverlay()
+        when (label) {
+            "Captions" -> showProSubtitle = true; "Equalizer" -> showEq = true; "Audio" -> showAudioTracks = true
+            "Playback" -> showProPlayback = true; "Picture" -> showPictureSound = true
+            "Go to time" -> showGoTo = true; "Video info" -> showVideoInfo = true
+        }
+    }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
             factory = {
@@ -1097,6 +1109,9 @@ private fun PlayerScreen(
             modifier = if (pip || immersive) Modifier.fillMaxSize() else Modifier.fillMaxSize().safeDrawingPadding(),
         )
         if (!pip && !locked && !playbackFailed && controlsVisible) {
+            if (!incognito && !appLockEnabled && controls.blur > 0 && !highContrast) {
+                LuminaVideoBackdrop(nativeView?.videoSurfaceView as? android.view.TextureView, controls.blur, controls.compact || shortPlayer, controls.skip, controls.radius, Modifier.matchParentSize())
+            }
             if (gestureSettings.master && gestureSettings.singleTap) {
                 Box(Modifier.matchParentSize().clickable(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
@@ -1109,6 +1124,8 @@ private fun PlayerScreen(
                 accent = playerAccent, highContrast = highContrast,
                 compact = controls.compact || shortPlayer, showTime = controls.time, showBuffered = controls.buffered,
                 onInteraction = ::showOverlay, onScrubbingChanged = { scrubbing = it }, opacity = controls.opacity / 100f,
+                tint = Color(controls.tint), radius = controls.radius, showSkip = controls.skip, remaining = controls.remaining,
+                lineDp = controls.timeline, thumbDp = controls.thumb,
             )
         }
         val overlay = hud
@@ -1126,13 +1143,10 @@ private fun PlayerScreen(
             Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = if (highContrast) 0.98f else controls.opacity / 100f), Color.Transparent)))) {
                 Row(Modifier.fillMaxWidth().safeDrawingPadding().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     ActionMark(Mark.Back, "Back to library", Color.White, onBack)
-                    Text(title, modifier = Modifier.weight(1f).padding(horizontal = 3.dp), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                    if (!narrowToolbar && controls.quick != "Off") {
-                        val mark = when (controls.quick) { "Captions" -> Mark.Captions; "Equalizer" -> Mark.Equalizer; "Audio" -> Mark.Sound; else -> Mark.Play }
-                        ActionMark(mark, controls.quick, playerAccent) {
-                            showOverlay()
-                            when (controls.quick) { "Captions" -> showProSubtitle = true; "Equalizer" -> showEq = true; "Audio" -> showAudioTracks = true; else -> showProPlayback = true }
-                        }
+                    if (controls.title) Text(title, modifier = Modifier.weight(1f).padding(horizontal = 3.dp), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium) else Spacer(Modifier.weight(1f))
+                    if (!narrowToolbar && config.screenWidthDp >= 480) listOf(controls.quick, controls.quick2).distinct().filter { it in luminaQuickOptions && it != "Off" }.forEach { label ->
+                        val mark = when (label) { "Captions" -> Mark.Captions; "Equalizer" -> Mark.Equalizer; "Audio" -> Mark.Sound; "Picture" -> Mark.Brightness; "Go to time" -> Mark.Clock; "Video info" -> Mark.File; else -> Mark.Play }
+                        ActionMark(mark, label, playerAccent) { openQuick(label) }
                     }
                     if (!narrowToolbar) ActionMark(Mark.Rotate, "Rotate video or screen", Color.White) { showRotate = true }
                     ActionMark(Mark.Lock, "Lock controls", Color.White) { setTouchLock(true) }
@@ -1144,6 +1158,11 @@ private fun PlayerScreen(
                             DropdownMenuItem(text = { Text("Customize controls") }, leadingIcon = {
                                 LuminaMark(Mark.Settings, MaterialTheme.colorScheme.primary)
                             }, onClick = { showPlayerMenu = false; showCustomize = true })
+                            if (config.screenWidthDp < 480 || narrowToolbar) listOf(controls.quick, controls.quick2).distinct().filter { it in luminaQuickOptions && it != "Off" }.forEach { label ->
+                                DropdownMenuItem(text = { Text("Quick: $label") }, onClick = { showPlayerMenu = false; openQuick(label) })
+                            }
+                            DropdownMenuItem(text = { Text("Go to time") }, leadingIcon = { LuminaMark(Mark.Clock, MaterialTheme.colorScheme.onSurfaceVariant) }, onClick = { showPlayerMenu = false; showGoTo = true })
+                            DropdownMenuItem(text = { Text("Video information") }, leadingIcon = { LuminaMark(Mark.File, MaterialTheme.colorScheme.onSurfaceVariant) }, onClick = { showPlayerMenu = false; showVideoInfo = true })
                             if (narrowToolbar) {
                                 DropdownMenuItem(text = { Text("Rotate video or screen") }, leadingIcon = {
                                     LuminaMark(Mark.Rotate, MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1254,6 +1273,8 @@ private fun PlayerScreen(
         ProPlaybackControls(player, showProPlayback) { showProPlayback = false }
     }
     if (showAudioTracks && !pip) LuminaAudioTracks(player) { showAudioTracks = false }
+    if (showGoTo && !pip) LuminaGoToDialog(player, { showGoTo = false }) { seekTo(it); showGoTo = false }
+    if (showVideoInfo && !pip) LuminaVideoInfoDialog(player, title, { showVideoInfo = false })
     if (showCustomize && !pip) LuminaOverlayDialog(controls, { controls = it; preferences.saveLuminaControls(it) }) { showCustomize = false }
     CompositionLocalProvider(LocalLuminaRuler provides controls.ticks) {
     if (showGestureSettings && !pip) ProGestureSettingsDialog(
