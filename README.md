@@ -14,28 +14,32 @@ Offline video player for Android with a glass-blur UI, light and dark themes, su
 ## Roadmap
 Gestures (brightness, volume, seek), PiP, A-B repeat, sleep timer, subtitle styling and delay, folders view, resume position, AMOLED theme, settings screen.
 
-## Enable the APK workflow (one step)
-Move `ci/build.yml` to `.github/workflows/build.yml` (GitHub web: open the file, rename it to that path, commit).
+## Build an APK from GitHub Actions
+
+Open **Actions → Android APK → Run workflow** and pick `main`. Pushes to `main` and pull requests also run the build. When it passes, open the run and download the **lumina-player-apk** artifact, then extract `lumina-player-debug.apk`. The APK is debug-signed for testing; it is not an update for a release-signed install.
 
 ## Build locally
+
+With JDK 17, Gradle 8.7, and Android SDK 34 installed:
+
 ```bash
-bash scripts/get-fonts.sh   # downloads Poppins
-gradle assembleRelease
+bash scripts/get-fonts.sh
+gradle :app:testDebugUnitTest :app:assembleDebug
 ```
-Needs JDK 17 and the Android SDK.
 
-## Signed APK from GitHub Actions
-Every push to `main` builds `lumina-player.apk` (Actions > run > Artifacts). Pushing a tag like `v0.1.0` also publishes it as a GitHub Release.
+## Publish a signed release
 
-Use your own permanent key so updates install over older versions. Create it once:
+Create a permanent keystore once, or reuse the key from your existing release:
+
 ```bash
 keytool -genkeypair -v -keystore lumina.jks -alias lumina -keyalg RSA -keysize 2048 -validity 10000
-base64 -w0 lumina.jks   # copy the output
+base64 -w0 lumina.jks  # GNU/Linux; on macOS, base64 < lumina.jks | tr -d '\n'
 ```
-Then add these repository secrets (Settings > Secrets and variables > Actions):
-`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
 
-Keep `lumina.jks` private and backed up. Never commit it.
+Keep the keystore and passwords private, backed up, and off Git. In **Settings → Secrets and variables → Actions**, add `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD`.
+
+After updating `versionName` and incrementing `versionCode` in `app/build.gradle.kts`, push the matching version tag (for example, `v0.1.0` for version `0.1.0`). The workflow checks the APK signature, package, minimum Android version and tag before adding `lumina-player.apk` and its SHA-256 checksum to **Releases**. Without the signing secrets, it stops without publishing.
 
 ## Installing
-Download the APK, open it, and allow "Install unknown apps" for your browser or file manager. Play Protect may show an unknown-developer prompt for apps outside the Play Store; choose Install anyway.
+
+The app requires Android 8.0 or newer. Use a release APK signed with the same key as an existing installation for an in-place update.
