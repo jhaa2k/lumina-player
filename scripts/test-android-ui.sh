@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p dist/screenshots
+fixture=$(mktemp -d)
+ffmpeg -nostdin -loglevel error -f lavfi -i testsrc2=size=480x270:rate=24 -t 18 -c:v libx264 -pix_fmt yuv420p -movflags +faststart "$fixture/fixture.mp4"
+python3 -m http.server 8765 --bind 127.0.0.1 --directory "$fixture" > "$fixture/http.log" 2>&1 &
+server=$!
+trap 'kill "$server" 2>/dev/null || true; rm -rf "$fixture"; adb reverse --remove tcp:8765 >/dev/null 2>&1 || true' EXIT
+curl --fail --retry 5 --retry-connrefused --silent --output /dev/null http://127.0.0.1:8765/fixture.mp4
+adb reverse tcp:8765 tcp:8765
+adb install -r dist/lumina-player-debug.apk
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
+adb shell am start -W -n com.lumina.player/.MainActivity | tee "$fixture/launch.log"
+grep -F 'Status: ok' "$fixture/launch.log"
+
+node_center() {
+  python3 - "$1" "$fixture/window.xml" <<'PY'
+import re
+import sys
+import xml.etree.ElementTree as ET
+label, filename = sys.argv[1:]
+for n in ET.parse(filename).iter("node"):
+    if label not in (n.get("text"), n.get("content-desc")):
+        continue
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds", "")))
+    if x2 > x1 and y2 > y1:
+        print((x1 + x2) // 2, (y1 + y2) // 2)
+        break
+else:
+    raise SystemExit(1)
+PY
+}
+
+find_label() {
+  for _ in {1..6}; do
+    if adb shell uiautomator dump /sdcard/lumina-window.xml >/dev/null 2>&1 &&
+       adb exec-out cat /sdcard/lumina-window.xml > "$fixture/window.xml" &&
+       node_center "$1" 2>/dev/null; then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "UI did not show: $1" >&2
+  sed 's/></>\n</g' "$fixture/window.xml" | tail -40 >&2
+  return 1
+}
+
+tap_label() {
+  local x y coordinates
+  coordinates=$(find_label "$1")
+  read -r x y <<< "$coordinates"
+  adb shell input tap "$x" "$y"
+}
+
+find_label 'Open file'
+find_label 'Open URL'
+adb exec-out screencap -p > dist/screenshots/01-library.png
+tap_label 'Open URL'
+tap_label 'Video URL'
+adb shell input text 'http://127.0.0.1:8765/fixture.mp4'
+adb shell input keyevent 4
+tap_label 'Play'
+
+ready=false
+for _ in {1..15}; do
+  adb logcat -d -s LuminaPlayback:D '*:S' > "$fixture/playback.log"
+  if grep -Fq 'Playback ready' "$fixture/playback.log"; then
+    ready=true
+    break
+  fi
+  sleep 1
+done
+cat "$fixture/playback.log"
+if [[ "$ready" != true ]]; then
+  cat "$fixture/http.log"
+  adb logcat -d -t 150
+  exit 1
+fi
+sleep 2
+adb exec-out screencap -p > dist/screenshots/02-playback.png
+adb shell settings put system accelerometer_rotation 0
+adb shell settings put system user_rotation 1
+sleep 2
+adb shell pidof com.lumina.player
+adb exec-out screencap -p > dist/screenshots/03-landscape.png
+python3 - <<'PY'
+from pathlib import Path
+from struct import unpack
+path = Path("dist/screenshots/03-landscape.png")
+header = path.read_bytes()[:24]
+assert header.startswith(b"\x89PNG\r\n\x1a\n")
+w, h = unpack(">II", header[16:24])
+assert w > h, f"Expected landscape, got {w}x{h}"
+print(f"Landscape screenshot verified at {w}x{h}")
+PY
