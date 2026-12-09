@@ -86,6 +86,13 @@ jobs:
             fi
           fi
           (cd dist && sha256sum ./*.apk > SHA256SUMS.txt)
+      - name: Install tools for the playback fixture
+        if: env.IS_RELEASE != 'true' && github.event_name != 'pull_request'
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends ffmpeg
+          fi
       - name: Enable Android virtualization
         if: env.IS_RELEASE != 'true' && github.event_name != 'pull_request'
         run: |
