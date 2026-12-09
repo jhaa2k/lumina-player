@@ -16,6 +16,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,6 +41,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalConfiguration
@@ -68,6 +71,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.AspectRatioFrameLayout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -168,7 +172,7 @@ private enum class VideoOrder(val label: String) {
     Recent("Newest"), Name("A to Z"), Longest("Longest")
 }
 
-private enum class Mark { Play, File, Link, Settings, Search, Back, Expand, Collapse, Sound }
+private enum class Mark { Play, File, Link, Settings, Search, Back, Expand, Collapse, Sound, Lock, More }
 
 @Composable
 private fun LuminaMark(mark: Mark, tint: Color, modifier: Modifier = Modifier.size(20.dp)) {
@@ -209,6 +213,13 @@ private fun LuminaMark(mark: Mark, tint: Color, modifier: Modifier = Modifier.si
                 line(a,b,a,a); line(a,a,b,a); line(1-a,b,1-a,a); line(1-a,a,1-b,a)
                 line(a,1-b,a,1-a); line(a,1-a,b,1-a); line(1-a,1-b,1-a,1-a); line(1-a,1-a,1-b,1-a)
             }
+            Mark.Lock -> {
+                line(.27f,.47f,.27f,.82f); line(.27f,.82f,.73f,.82f); line(.73f,.82f,.73f,.47f); line(.73f,.47f,.27f,.47f)
+                line(.37f,.47f,.37f,.29f); line(.37f,.29f,.50f,.19f); line(.50f,.19f,.63f,.29f); line(.63f,.29f,.63f,.47f)
+            }
+            Mark.More -> {
+                for (x in listOf(.20f, .50f, .80f)) drawCircle(tint, w*.066f, Offset(w*x,h*.50f))
+            }
             Mark.Sound -> {
                 line(.24f,.34f,.24f,.66f); line(.50f,.19f,.50f,.81f); line(.76f,.30f,.76f,.70f)
             }
@@ -234,6 +245,8 @@ private fun Library(mode: Int, recent: RecentVideo?, setMode: (Int) -> Unit, pla
     var scanFailed by remember { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
     var query by rememberSaveable { mutableStateOf("") }
+    val preferences = remember { ctx.getSharedPreferences("lumina", 0) }
+    var grid by rememberSaveable { mutableStateOf(preferences.getBoolean("library_grid", false)) }
     var folder by rememberSaveable { mutableStateOf<String?>(null) }
     var orderName by rememberSaveable { mutableStateOf(VideoOrder.Recent.name) }
     var showTheme by remember { mutableStateOf(false) }
@@ -278,7 +291,7 @@ private fun Library(mode: Int, recent: RecentVideo?, setMode: (Int) -> Unit, pla
 
     Box(Modifier.fillMaxSize().background(colors.background).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(148.dp),
+            columns = if (grid) GridCells.Adaptive(148.dp) else GridCells.Fixed(1),
             modifier = Modifier.widthIn(max = 960.dp).fillMaxSize(),
             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -296,8 +309,12 @@ private fun Library(mode: Int, recent: RecentVideo?, setMode: (Int) -> Unit, pla
                             listOf("System appearance", "Light appearance", "Dark appearance").forEachIndexed { index, label ->
                                 DropdownMenuItem(text = { Text(if (mode == index) "$label •" else label) }, onClick = { setMode(index); showTheme = false })
                             }
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text(if (grid) "Use compact list" else "Use thumbnail grid") },
+                                onClick = { grid = !grid; preferences.edit().putBoolean("library_grid", grid).apply(); showTheme = false },
+                            )
                             if (granted) {
-                                HorizontalDivider()
                                 DropdownMenuItem(text = { Text("Rescan device videos") }, onClick = { refresh++; showTheme = false })
                             }
                         }
@@ -373,10 +390,14 @@ private fun Library(mode: Int, recent: RecentVideo?, setMode: (Int) -> Unit, pla
                     Card(onClick = { play(v.uri, v.name, if (recent?.uri == v.uri) recent.position else 0) },
                         modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = colors.surface)) {
-                        VideoArtwork(v)
-                        Column(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(v.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                            Text(android.text.format.Formatter.formatShortFileSize(ctx, v.size), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                        if (grid) {
+                            VideoArtwork(v)
+                            VideoLabel(v, Modifier.padding(10.dp))
+                        } else {
+                            Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                VideoArtwork(v, Modifier.width(96.dp).clip(RoundedCornerShape(10.dp)))
+                                VideoLabel(v, Modifier.weight(1f).padding(end = 8.dp), showFolder = true)
+                            }
                         }
                     }
                 }
@@ -428,7 +449,18 @@ private fun LibraryMessage(title: String, detail: String, action: String, onActi
     }
 }
 @Composable
-private fun VideoArtwork(v: Video) {
+private fun VideoLabel(v: Video, modifier: Modifier, showFolder: Boolean = false) {
+    val context = LocalContext.current
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(v.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+        val fileSize = android.text.format.Formatter.formatShortFileSize(context, v.size)
+        Text(if (showFolder) "${v.folder} · $fileSize" else fileSize, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun VideoArtwork(v: Video, modifier: Modifier = Modifier.fillMaxWidth()) {
     val ctx = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val bmp by produceState<Bitmap?>(null, v.uri) {
@@ -440,7 +472,7 @@ private fun VideoArtwork(v: Video) {
             }.getOrNull()
         }
     }
-    Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f).background(Brush.linearGradient(listOf(colors.primaryContainer, colors.surfaceVariant)))) {
+    Box(modifier.aspectRatio(16f / 10f).background(Brush.linearGradient(listOf(colors.primaryContainer, colors.surfaceVariant)))) {
         val thumbnail = bmp
         if (thumbnail != null) Image(thumbnail.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Box(Modifier.align(Alignment.Center).size(36.dp).clip(RoundedCornerShape(11.dp)).background(colors.primary), contentAlignment = Alignment.Center) {
@@ -478,25 +510,128 @@ private fun UrlDialog(onDismiss: () -> Unit, onPlay: (String) -> Unit) {
     )
 }
 
+private enum class VideoFit(val title: String, val resize: Int) {
+    Fit("Fit", AspectRatioFrameLayout.RESIZE_MODE_FIT),
+    Crop("Crop to fill", AspectRatioFrameLayout.RESIZE_MODE_ZOOM),
+    Stretch("Stretch", AspectRatioFrameLayout.RESIZE_MODE_FILL),
+}
+
+private enum class SwipeAxis { Seek, Brightness, Volume }
+private data class PlaybackHud(val label: String, val value: Float? = null)
+
+private tailrec fun playerActivity(context: Context): ComponentActivity? = when (context) {
+    is ComponentActivity -> context
+    is android.content.ContextWrapper -> if (context.baseContext === context) null else playerActivity(context.baseContext)
+    else -> null
+}
+
+private fun playerDebug(context: Context, event: String) {
+    if (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+        android.util.Log.d("LuminaPlayback", event)
+    }
+}
+
 @Composable
 private fun PlayerScreen(uri: Uri, title: String, startPosition: Long, onPosition: (Long, Long) -> Unit, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val view = LocalView.current
+    val activity = playerActivity(ctx)
+    val window = activity?.window
+    val preferences = remember { ctx.getSharedPreferences("lumina", 0) }
     val landscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     var immersive by remember(landscape) { mutableStateOf(landscape) }
+    var fit by rememberSaveable { mutableStateOf(preferences.getString("player_fit", "Fit") ?: "Fit") }
+    var gestures by rememberSaveable { mutableStateOf(preferences.getBoolean("player_gestures", true)) }
+    var locked by rememberSaveable { mutableStateOf(false) }
+    var showPlayerMenu by remember { mutableStateOf(false) }
+    var showEq by remember { mutableStateOf(false) }
+    var controlsVisible by remember { mutableStateOf(true) }
+    var playbackFailed by remember { mutableStateOf(false) }
+    var hud by remember { mutableStateOf<PlaybackHud?>(null) }
+    var hudRevision by remember { mutableIntStateOf(0) }
+    var nativeView by remember { mutableStateOf<PlayerView?>(null) }
+    var subtitle by remember { mutableStateOf<MediaItem.SubtitleConfiguration?>(null) }
+    var subtitleName by remember { mutableStateOf<String?>(null) }
+    var playAfterSubtitlePicker by remember { mutableStateOf(false) }
+    val originalBrightness = remember(window) { window?.attributes?.screenBrightness ?: -1f }
+    var brightness by remember(window) {
+        mutableFloatStateOf(if (originalBrightness >= 0f) originalBrightness else {
+            (android.provider.Settings.System.getInt(ctx.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, 128) / 255f).coerceIn(.05f, 1f)
+        })
+    }
     val publishPosition by rememberUpdatedState(onPosition)
     val player = remember(uri) {
         ExoPlayer.Builder(ctx).build().apply { setMediaItem(MediaItem.fromUri(uri), startPosition); prepare(); playWhenReady = true }
     }
     var session by remember { mutableIntStateOf(player.audioSessionId) }
-    var showEq by remember { mutableStateOf(false) }
-    var controlsVisible by remember { mutableStateOf(true) }
-    var playbackFailed by remember { mutableStateOf(false) }
     val eq = remember(session) {
         if (session != 0) runCatching { android.media.audiofx.Equalizer(0, session).apply { enabled = true } }.getOrNull() else null
     }
+    fun feedback(label: String, progress: Float? = null) {
+        hud = PlaybackHud(label, progress)
+        hudRevision++
+    }
     fun savePosition() {
         if (player.isCurrentMediaItemSeekable && player.duration > 0) publishPosition(player.currentPosition, player.duration)
+    }
+    fun seekTo(target: Long) {
+        if (!player.isCurrentMediaItemSeekable || player.duration <= 0L) {
+            feedback("This stream cannot be skipped")
+            return
+        }
+        val position = target.coerceIn(0, player.duration - 1)
+        player.seekTo(position)
+        feedback("${fmt(position)} / ${fmt(player.duration)}", position.toFloat() / player.duration)
+        playerDebug(ctx, "Gesture seek committed")
+    }
+    fun changeBrightness(value: Float) {
+        brightness = value.coerceIn(.05f, 1f)
+        window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = brightness } }
+        feedback("Brightness ${(brightness * 100).toInt()}%", brightness)
+    }
+    fun changeVolume(value: Float) {
+        player.volume = value.coerceIn(0f, 1f)
+        feedback("Player volume ${(player.volume * 100).toInt()}%", player.volume)
+    }
+    fun updateSubtitles(value: MediaItem.SubtitleConfiguration?, name: String?, keepPlaying: Boolean = player.playWhenReady) {
+        val at = if (player.isCurrentMediaItemSeekable) player.currentPosition else androidx.media3.common.C.TIME_UNSET
+        val updated = MediaItem.Builder().setUri(uri).setSubtitleConfigurations(listOfNotNull(value)).build()
+        subtitle = value
+        subtitleName = name
+        playbackFailed = false
+        player.setMediaItem(updated, at)
+        player.prepare()
+        player.playWhenReady = keepPlaying
+        feedback(if (value == null) "External subtitles removed" else "Subtitles added")
+        playerDebug(ctx, if (value == null) "External subtitles removed" else "External subtitles attached")
+    }
+    val pickSubtitle = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { selected ->
+        if (selected != null) {
+            val name = displayVideoName(ctx, selected)
+            val mime = when (name.substringAfterLast('.').lowercase(Locale.ROOT)) {
+                "srt" -> "application/x-subrip"
+                "vtt" -> "text/vtt"
+                else -> null
+            }
+            if (mime == null) feedback("Choose an SRT or WebVTT subtitle file")
+            else updateSubtitles(MediaItem.SubtitleConfiguration.Builder(selected)
+                .setMimeType(mime).setLabel(name)
+                .setSelectionFlags(androidx.media3.common.C.SELECTION_FLAG_DEFAULT).build(), name, playAfterSubtitlePicker)
+        }
+    }
+    fun setTouchLock(value: Boolean) {
+        locked = value
+        hud = null
+        showPlayerMenu = false
+        nativeView?.apply {
+            useController = !value
+            if (value) hideController() else showController()
+        }
+        controlsVisible = !value
+        playerDebug(ctx, if (value) "Controls locked" else "Controls unlocked")
+    }
+    LaunchedEffect(hudRevision) {
+        if (hud != null) { delay(1200); hud = null }
     }
     LaunchedEffect(player) {
         if (uri.scheme == "content") while (true) {
@@ -504,8 +639,10 @@ private fun PlayerScreen(uri: Uri, title: String, startPosition: Long, onPositio
             if (player.isPlaying) savePosition()
         }
     }
+    DisposableEffect(window) {
+        onDispose { window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = originalBrightness } } }
+    }
     DisposableEffect(immersive, view) {
-        val window = (ctx as? ComponentActivity)?.window
         val bars = window?.let { WindowCompat.getInsetsController(it, view) }
         if (immersive) {
             bars?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -517,18 +654,13 @@ private fun PlayerScreen(uri: Uri, title: String, startPosition: Long, onPositio
         val l = object : Player.Listener {
             override fun onAudioSessionIdChanged(id: Int) { session = id }
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY && ctx.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
-                    android.util.Log.d("LuminaPlayback", "Playback ready")
-                }
+                if (playbackState == Player.STATE_READY) playerDebug(ctx, "Playback ready")
             }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) { playbackFailed = true }
         }
-        val lifecycle = (ctx as? ComponentActivity)?.lifecycle
+        val lifecycle = activity?.lifecycle
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                savePosition()
-                player.pause()
-            }
+            if (event == Lifecycle.Event.ON_STOP) { savePosition(); player.pause() }
         }
         player.addListener(l)
         lifecycle?.addObserver(observer)
@@ -540,7 +672,7 @@ private fun PlayerScreen(uri: Uri, title: String, startPosition: Long, onPositio
         }
     }
     DisposableEffect(eq) { onDispose { eq?.release() } }
-    BackHandler(onBack = onBack)
+    BackHandler { if (locked) setTouchLock(false) else onBack() }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
@@ -552,25 +684,134 @@ private fun PlayerScreen(uri: Uri, title: String, startPosition: Long, onPositio
                     setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility ->
                         controlsVisible = visibility == android.view.View.VISIBLE
                     })
+                    nativeView = this
                 }
             },
+            update = { it.resizeMode = VideoFit.values().firstOrNull { mode -> mode.name == fit }?.resize ?: VideoFit.Fit.resize },
             modifier = Modifier.fillMaxSize().safeDrawingPadding(),
         )
-        AnimatedVisibility(visible = controlsVisible || playbackFailed, enter = fadeIn(), exit = fadeOut()) {
-            Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.88f), Color.Transparent)))) {
-                Row(Modifier.fillMaxWidth().safeDrawingPadding().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ActionMark(Mark.Back, "Back to library", Color.White, onBack)
-                    Text(title, modifier = Modifier.weight(1f), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-                    if (eq != null) ActionMark(Mark.Sound, "Equalizer", Color.White) { showEq = true }
-                    ActionMark(if (immersive) Mark.Collapse else Mark.Expand, if (immersive) "Exit fullscreen" else "Fullscreen", Color.White) { immersive = !immersive }
+        if (!controlsVisible && !locked && !playbackFailed) {
+            val tapLayer = Modifier.fillMaxSize().safeDrawingPadding().pointerInput(player, gestures) {
+                detectTapGestures(
+                    onTap = { nativeView?.showController() },
+                    onDoubleTap = if (!gestures) null else ({ point: Offset ->
+                        val delta = when {
+                            point.x < size.width * .42f -> -10_000L
+                            point.x > size.width * .58f -> 10_000L
+                            else -> 0L
+                        }
+                        if (delta == 0L) nativeView?.showController() else seekTo(player.currentPosition + delta)
+                    }),
+                )
+            }
+            Box(if (!gestures) tapLayer else tapLayer.pointerInput(player, window) {
+                var axis: SwipeAxis? = null
+                var left = false
+                var dx = 0f
+                var dy = 0f
+                var initialPosition = 0L
+                var initialLevel = 0f
+                var pendingSeek: Long? = null
+                detectDragGestures(
+                    onDragStart = { point ->
+                        axis = null
+                        pendingSeek = null
+                        left = point.x < size.width / 2f
+                        dx = 0f; dy = 0f
+                        initialPosition = player.currentPosition
+                    },
+                    onDragCancel = { pendingSeek = null; hud = null },
+                    onDragEnd = {
+                        pendingSeek?.let { seekTo(it) }
+                        if (axis == SwipeAxis.Brightness) playerDebug(ctx, "Brightness gesture")
+                        if (axis == SwipeAxis.Volume) playerDebug(ctx, "Volume gesture")
+                        axis = null
+                        pendingSeek = null
+                    },
+                ) { change, drag ->
+                    change.consume()
+                    dx += drag.x; dy += drag.y
+                    if (axis == null) {
+                        axis = if (kotlin.math.abs(dx) > kotlin.math.abs(dy)) SwipeAxis.Seek else if (left) SwipeAxis.Brightness else SwipeAxis.Volume
+                        initialLevel = if (axis == SwipeAxis.Brightness) brightness else player.volume
+                    }
+                    when (axis) {
+                        SwipeAxis.Brightness -> changeBrightness(initialLevel - dy / size.height.coerceAtLeast(1) * 1.65f)
+                        SwipeAxis.Volume -> changeVolume(initialLevel - dy / size.height.coerceAtLeast(1) * 1.65f)
+                        SwipeAxis.Seek -> {
+                            val duration = player.duration
+                            if (duration > 0 && player.isCurrentMediaItemSeekable) {
+                                val span = (duration / 3).coerceIn(30_000L, 180_000L)
+                                val target = (initialPosition + (span * dx / size.width.coerceAtLeast(1)).toLong()).coerceIn(0, duration - 1)
+                                pendingSeek = target
+                                feedback("${fmt(target)} / ${fmt(duration)}", target.toFloat() / duration)
+                            } else feedback("This stream cannot be skipped")
+                        }
+                        null -> Unit
+                    }
+                }
+            }) {}
+        }
+        val overlay = hud
+        if (overlay != null && !locked && !playbackFailed) {
+            Surface(Modifier.align(Alignment.Center).padding(20.dp), shape = RoundedCornerShape(16.dp), color = Color(0xE61C211D), contentColor = Color.White) {
+                Column(Modifier.widthIn(min = 160.dp).padding(horizontal = 18.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(overlay.label, style = MaterialTheme.typography.titleSmall)
+                    overlay.value?.let { progress ->
+                        LinearProgressIndicator(progress = { progress }, modifier = Modifier.width(132.dp), color = Color(0xFFC7F4A8), trackColor = Color(0xFF475349))
+                    }
                 }
             }
         }
-        if (playbackFailed) {
+        AnimatedVisibility(visible = !locked && (controlsVisible || playbackFailed || showPlayerMenu), enter = fadeIn(), exit = fadeOut()) {
+            Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.88f), Color.Transparent)))) {
+                Row(Modifier.fillMaxWidth().safeDrawingPadding().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ActionMark(Mark.Back, "Back to library", Color.White, onBack)
+                    Text(title, modifier = Modifier.weight(1f).padding(horizontal = 3.dp), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                    ActionMark(Mark.Lock, "Lock controls", Color.White) { setTouchLock(true) }
+                    ActionMark(if (immersive) Mark.Collapse else Mark.Expand, if (immersive) "Exit fullscreen" else "Fullscreen", Color.White) { immersive = !immersive }
+                    Box {
+                        ActionMark(Mark.More, "Playback options", Color.White) { showPlayerMenu = true }
+                        DropdownMenu(expanded = showPlayerMenu, onDismissRequest = { showPlayerMenu = false }) {
+                            VideoFit.values().forEach { mode ->
+                                DropdownMenuItem(text = { Text((if (fit == mode.name) "✓  " else "") + mode.title) }, onClick = {
+                                    fit = mode.name
+                                    preferences.edit().putString("player_fit", fit).apply()
+                                    showPlayerMenu = false
+                                    feedback(mode.title)
+                                    playerDebug(ctx, "Video size ${mode.name}")
+                                })
+                            }
+                            HorizontalDivider()
+                            DropdownMenuItem(text = { Text("Add subtitle file") }, onClick = { showPlayerMenu = false; playAfterSubtitlePicker = player.playWhenReady; pickSubtitle.launch(arrayOf("*/*")) })
+                            if (subtitle != null) DropdownMenuItem(text = { Text("Remove $subtitleName", maxLines = 1, overflow = TextOverflow.Ellipsis) }, onClick = {
+                                showPlayerMenu = false
+                                updateSubtitles(null, null)
+                            })
+                            if (eq != null) DropdownMenuItem(text = { Text("Equalizer") }, onClick = { showPlayerMenu = false; showEq = true })
+                            DropdownMenuItem(text = { Text(if (gestures) "Turn off gestures" else "Turn on gestures") }, onClick = {
+                                gestures = !gestures
+                                preferences.edit().putBoolean("player_gestures", gestures).apply()
+                                showPlayerMenu = false
+                                feedback(if (gestures) "Gestures on" else "Gestures off")
+                            })
+                        }
+                    }
+                }
+            }
+        }
+        if (locked) {
+            Surface(
+                modifier = Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp),
+                color = Color(0xDB172019), contentColor = Color.White, shape = RoundedCornerShape(18.dp),
+            ) {
+                TextButton(onClick = { setTouchLock(false) }, colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) { Text("Unlock controls") }
+            }
+        }
+        if (playbackFailed && !locked) {
             Surface(
                 modifier = Modifier.align(Alignment.Center).padding(24.dp).widthIn(max = 380.dp),
-                color = MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp),
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Can’t play this video", style = MaterialTheme.typography.titleMedium)
