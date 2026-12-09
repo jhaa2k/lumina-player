@@ -17,13 +17,14 @@ internal val LocalLuminaRuler = staticCompositionLocalOf { true }
 internal fun LuminaRulerSlider(
     value: Float,
     onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
     enabled: Boolean = true,
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
     steps: Int = 0,
     onValueChangeFinished: (() -> Unit)? = null,
 ) {
     val tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) .62f else .30f)
-    Column(Modifier.fillMaxWidth()) {
+    Column(modifier.fillMaxWidth()) {
         Slider(value = value, onValueChange = onValueChange, enabled = enabled,
             valueRange = valueRange, steps = steps, onValueChangeFinished = onValueChangeFinished)
         if (LocalLuminaRuler.current) {
