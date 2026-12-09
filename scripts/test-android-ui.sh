@@ -55,6 +55,12 @@ tap_label() {
 
 find_label 'Open file'
 find_label 'Open URL'
+tap_label 'Browse folders'
+find_label 'Add folder'
+adb shell input keyevent 4
+tap_label 'Downloads'
+find_label 'Direct MP4 URL'
+adb shell input keyevent 4
 adb exec-out screencap -p > dist/screenshots/01-library.png
 tap_label 'Open URL'
 tap_label 'Video URL'

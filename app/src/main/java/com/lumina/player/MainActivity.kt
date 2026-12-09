@@ -155,6 +155,7 @@ fun App(external: Uri?) {
     var sessionNonce by rememberSaveable { mutableStateOf(java.util.UUID.randomUUID().toString()) }
     var pendingOpen by remember { mutableStateOf<Triple<Uri,String,Long>?>(null) }
     var showCollections by remember { mutableStateOf(false) }
+    val backgroundAudio = rememberProBackgroundAudio()
     val library = remember(ctx.applicationContext) { ProLibraryStore(ctx.applicationContext) }
     val scope = rememberCoroutineScope()
     val stateHolder = rememberSaveableStateHolder()
@@ -165,6 +166,7 @@ fun App(external: Uri?) {
         recent = item?.uri?.let { RecentVideo(it, item.title, item.resumeMs, item.durationMs) }
     }
     fun start(uri: Uri, title: String, position: Long) {
+        backgroundAudio.stop()
         sessionNonce = java.util.UUID.randomUUID().toString()
         playingTitle = title
         startPosition = position
@@ -172,7 +174,7 @@ fun App(external: Uri?) {
     }
     fun requestOpen(uri: Uri, title: String, suggested: Long) {
         scope.launch {
-            val from = if (privateSession) 0L else maxOf(suggested, runCatching { library.resume(uri) }.getOrDefault(0L))
+            val from = if (privateSession) 0L else if (suggested > 0) suggested else runCatching { library.resume(uri) }.getOrDefault(0L)
             when {
                 from > 0 && prefs.getString("pro_resume_mode", "Last") == "Ask" -> pendingOpen = Triple(uri, title, from)
                 prefs.getString("pro_resume_mode", "Last") == "Start" -> start(uri, title, 0)
@@ -217,6 +219,7 @@ fun App(external: Uri?) {
                 onFavorite = if (privateSession) null else ({
                     library.toggleFavorite(uri, immutableTitle)
                 }),
+                backgroundAudio = backgroundAudio,
                 queue = playbackQueue.map { it.title },
                 queueIndex = queueIndex,
                 onQueueJump = { jumpTo(it) },
@@ -231,7 +234,7 @@ fun App(external: Uri?) {
                 },
             )
         } else stateHolder.SaveableStateProvider("library") {
-            Library(mode, if (privateSession) null else recent, {
+            Library(mode, if (privateSession) null else recent, backgroundAudio, {
                 mode = it
                 prefs.edit().putInt("theme", it).apply()
             }, onCollections = { showCollections = true }, incognito = privateSession,
@@ -352,7 +355,7 @@ private fun ActionMark(mark: Mark, label: String, tint: Color, onClick: () -> Un
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Library(mode: Int, recent: RecentVideo?, setMode: (Int) -> Unit,
+private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgroundAudio, setMode: (Int) -> Unit,
                     onCollections: () -> Unit, incognito: Boolean, onIncognito: () -> Unit,
                     play: (Uri, String, Long) -> Unit) {
     val ctx = LocalContext.current
@@ -373,6 +376,8 @@ private fun Library(mode: Int, recent: RecentVideo?, setMode: (Int) -> Unit,
     var showUrl by remember { mutableStateOf(false) }
     var showLibraryDefaults by remember { mutableStateOf(false) }
     var showSettingsBackup by remember { mutableStateOf(false) }
+    var showScopedFolders by remember { mutableStateOf(false) }
+    var showDownloads by remember { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         granted = it
         if (it) refresh++
@@ -477,6 +482,15 @@ private fun Library(mode: Int, recent: RecentVideo?, setMode: (Int) -> Unit,
                     SourceTile("Open URL", Mark.Link, Modifier.weight(1f)) { showUrl = true }
                 }
             }
+            item(key = "audio", span = { GridItemSpan(maxLineSpan) }) {
+                ProBackgroundAudioBar(backgroundAudio) { uri, title, from -> play(uri, title, from) }
+            }
+            item(key = "folders-downloads", span = { GridItemSpan(maxLineSpan) }) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SourceTile("Browse folders", Mark.File, Modifier.weight(1f)) { showScopedFolders = true }
+                    if (!incognito) SourceTile("Downloads", Mark.Link, Modifier.weight(1f)) { showDownloads = true }
+                }
+            }
             item(key = "collections", span = { GridItemSpan(maxLineSpan) }) {
                 OutlinedButton(onClick = onCollections, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                     Text("History, favorites & playlists")
@@ -547,6 +561,10 @@ private fun Library(mode: Int, recent: RecentVideo?, setMode: (Int) -> Unit,
     }
     if (showUrl) ProNetworkDialog({ showUrl = false }) { uri -> showUrl = false; play(uri, "Network stream", 0) }
     if (showLibraryDefaults) ProLibraryDefaults(preferences) { showLibraryDefaults = false }
+    if (showScopedFolders) ProFoldersPanel(onOpen = { uri, title, from -> showScopedFolders = false; play(uri, title, from) },
+        onDismiss = { showScopedFolders = false })
+    if (showDownloads) ProDownloadDialog(onDismiss = { showDownloads = false },
+        onPlay = { uri, title -> showDownloads = false; play(uri, title, 0) })
     if (showSettingsBackup) ProSettingsDialog(onDismiss = { showSettingsBackup = false }, onApplied = {
         setMode(preferences.getInt("theme", 0).coerceIn(0, 2))
         grid = preferences.getBoolean("library_grid", false)
@@ -651,6 +669,25 @@ class GesturePlayerView @JvmOverloads constructor(
 ) : PlayerView(context, attrs) {
     var canGesture: () -> Boolean = { false }
     var controllerVisible: () -> Boolean = { true }
+    var allowSingleTap: () -> Boolean = { true }
+    var pinchEnabled: () -> Boolean = { false }
+    var onPinch: (Float, Float, Float) -> Unit = { _, _, _ -> }
+    var holdDelay: () -> Long? = { null }
+    var onHold: () -> Unit = {}
+    var onHoldFinish: () -> Unit = {}
+    private var held = false
+    private var pinching = false
+    private val holdRunnable = Runnable {
+        if (trackingTaps && !dragging && canGesture()) { held = true; onHold() }
+    }
+    private val pinchDetector = android.view.ScaleGestureDetector(context,
+        object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: android.view.ScaleGestureDetector): Boolean {
+                onPinch(detector.scaleFactor.coerceIn(.75f, 1.3f),
+                    detector.focusX / width.coerceAtLeast(1), detector.focusY / height.coerceAtLeast(1))
+                return true
+            }
+        }).apply { isQuickScaleEnabled = false }
     var drag: (Float, Float, Float, Float, Int, Int) -> Unit = { _, _, _, _, _, _ -> }
     var finish: (Boolean) -> Unit = {}
     var doubleTap: (Float, Int) -> Unit = { _, _ -> }
@@ -664,7 +701,7 @@ class GesturePlayerView @JvmOverloads constructor(
     private val tapDetector = android.view.GestureDetector(context, object : android.view.GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: android.view.MotionEvent): Boolean = true
         override fun onSingleTapConfirmed(e: android.view.MotionEvent): Boolean {
-            if (canGesture()) showController()
+            if (canGesture() && !held && allowSingleTap()) showController()
             return true
         }
         override fun onDoubleTap(e: android.view.MotionEvent): Boolean {
@@ -678,6 +715,14 @@ class GesturePlayerView @JvmOverloads constructor(
         getLocationOnScreen(origin)
         val x = event.rawX - origin[0]
         val y = event.rawY - origin[1]
+        if (pinching) {
+            val adjusted = android.view.MotionEvent.obtain(event)
+            adjusted.offsetLocation(x - event.x, y - event.y)
+            pinchDetector.onTouchEvent(adjusted)
+            adjusted.recycle()
+            if (event.actionMasked in setOf(android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL)) pinching = false
+            return true
+        }
         when (event.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> {
                 downX = x; downY = y
@@ -685,14 +730,21 @@ class GesturePlayerView @JvmOverloads constructor(
                 playerDebug(context, "Video touch ${downX.toInt()},${downY.toInt()} in ${width}x${height}; gestures=$eligible")
                 trackingTaps = eligible && !controllerVisible()
                 dragging = false
-                if (trackingTaps) return tapDetector.onTouchEvent(event)
+                held = false
+                removeCallbacks(holdRunnable)
+                if (trackingTaps) {
+                    holdDelay()?.let { postDelayed(holdRunnable, it) }
+                    return tapDetector.onTouchEvent(event)
+                }
                 val handled = forward(event)
                 return eligible || handled
             }
             android.view.MotionEvent.ACTION_MOVE -> {
+                if (held) return true
                 val dx = x - downX
                 val dy = y - downY
                 if (eligible && !dragging && maxOf(kotlin.math.abs(dx), kotlin.math.abs(dy)) > slop) {
+                    removeCallbacks(holdRunnable)
                     val cancel = android.view.MotionEvent.obtain(event)
                     cancel.action = android.view.MotionEvent.ACTION_CANCEL
                     if (trackingTaps) tapDetector.onTouchEvent(cancel) else forward(cancel)
@@ -705,6 +757,9 @@ class GesturePlayerView @JvmOverloads constructor(
                 }
             }
             android.view.MotionEvent.ACTION_POINTER_DOWN -> {
+                removeCallbacks(holdRunnable)
+                if (held) { onHoldFinish(); held = false }
+                val allowPinch = eligible && pinchEnabled()
                 if (dragging) { finish(false); dragging = false }
                 eligible = false
                 if (trackingTaps) {
@@ -713,8 +768,32 @@ class GesturePlayerView @JvmOverloads constructor(
                     tapDetector.onTouchEvent(cancel)
                     cancel.recycle()
                 }
+                if (allowPinch) {
+                    if (!trackingTaps) {
+                        val cancel = android.view.MotionEvent.obtain(event)
+                        cancel.action = android.view.MotionEvent.ACTION_CANCEL
+                        forward(cancel)
+                        cancel.recycle()
+                    }
+                    pinching = true
+                    val adjusted = android.view.MotionEvent.obtain(event)
+                    adjusted.offsetLocation(x - event.x, y - event.y)
+                    pinchDetector.onTouchEvent(adjusted)
+                    adjusted.recycle()
+                    return true
+                }
             }
             android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                removeCallbacks(holdRunnable)
+                if (held) {
+                    onHoldFinish()
+                    held = false
+                    val cancel = android.view.MotionEvent.obtain(event)
+                    cancel.action = android.view.MotionEvent.ACTION_CANCEL
+                    tapDetector.onTouchEvent(cancel)
+                    cancel.recycle()
+                    return true
+                }
                 if (dragging) {
                     finish(event.actionMasked == android.view.MotionEvent.ACTION_UP)
                     dragging = false
@@ -728,7 +807,7 @@ class GesturePlayerView @JvmOverloads constructor(
     }
 }
 
-private enum class SwipeAxis { Seek, Brightness, Volume }
+private enum class SwipeAxis { Seek, Brightness, Volume, Queue, Disabled }
 private data class PlaybackHud(val label: String, val value: Float? = null)
 
 private tailrec fun playerActivity(context: Context): ComponentActivity? = when (context) {
@@ -747,6 +826,7 @@ private fun playerDebug(context: Context, event: String) {
 private fun PlayerScreen(
     uri: Uri, title: String, startPosition: Long, incognito: Boolean,
     onPosition: (Long, Long) -> Unit, onFavorite: (suspend () -> Boolean)?,
+    backgroundAudio: ProBackgroundAudio,
     queue: List<String>, queueIndex: Int, onQueueJump: (Int) -> Unit,
     onEnded: () -> Unit, onBack: () -> Unit,
 ) {
@@ -758,7 +838,11 @@ private fun PlayerScreen(
     val landscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     var immersive by remember(landscape) { mutableStateOf(landscape) }
     var fit by rememberSaveable { mutableStateOf(preferences.getString("player_fit", "Fit") ?: "Fit") }
-    var gestures by rememberSaveable { mutableStateOf(preferences.getBoolean("player_gestures", true)) }
+    var gestureSettings by remember { mutableStateOf(readProGestureSettings(ctx)) }
+    var showGestureSettings by remember { mutableStateOf(false) }
+    var videoZoom by remember { mutableFloatStateOf(1f) }
+    var zoomX by remember { mutableFloatStateOf(.5f) }
+    var zoomY by remember { mutableFloatStateOf(.5f) }
     var locked by rememberSaveable { mutableStateOf(false) }
     var showPlayerMenu by remember { mutableStateOf(false) }
     var showEq by remember { mutableStateOf(false) }
@@ -869,6 +953,7 @@ private fun PlayerScreen(
             showEq = false
             showPictureSound = false
             showQuality = false
+            showGestureSettings = false
             window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = originalBrightness } }
             nativeView?.hideController()
             hud = null
@@ -948,31 +1033,66 @@ private fun PlayerScreen(
                     var initialPosition = 0L
                     var initialLevel = 0f
                     var pendingSeek: Long? = null
-                    canGesture = { gestures && !locked && !playbackFailed && (activity as? MainActivity)?.inPlayerPip != true }
+                    canGesture = { gestureSettings.master && !locked && !playbackFailed && (activity as? MainActivity)?.inPlayerPip != true }
                     controllerVisible = { controlsVisible }
+                    allowSingleTap = { gestureSettings.singleTap }
+                    pinchEnabled = { gestureSettings.pinch }
+                    holdDelay = { if (gestureSettings.holdAction == ProGestureHold.Off) null else gestureSettings.holdMillis.toLong() }
+                    var holdPlayback: androidx.media3.common.PlaybackParameters? = null
+                    onHold = {
+                        when (gestureSettings.holdAction) {
+                            ProGestureHold.Lock -> setTouchLock(true)
+                            ProGestureHold.DoubleSpeed -> {
+                                holdPlayback = player.playbackParameters
+                                player.playbackParameters = androidx.media3.common.PlaybackParameters(2f, player.playbackParameters.pitch)
+                                feedback("2× while held")
+                            }
+                            ProGestureHold.Off -> Unit
+                        }
+                    }
+                    onHoldFinish = {
+                        holdPlayback?.let { if (player.playbackParameters.speed == 2f) player.playbackParameters = it }
+                        holdPlayback = null
+                    }
+                    onPinch = { factor, x, y ->
+                        videoZoom = (videoZoom * Math.pow(factor.toDouble(), gestureSettings.pinchSensitivity.toDouble()).toFloat()).coerceIn(1f, 3f)
+                        zoomX = x.coerceIn(0f, 1f); zoomY = y.coerceIn(0f, 1f)
+                        feedback("Zoom ${(videoZoom * 100).toInt()}%")
+                    }
                     doubleTap = { x, width ->
+                        val skip = gestureSettings.skipSeconds * 1000L
                         when {
-                            x < width * .42f -> seekTo(player.currentPosition - 10_000L)
-                            x > width * .58f -> seekTo(player.currentPosition + 10_000L)
-                            else -> if (player.isPlaying) player.pause() else player.play()
+                            x < width * .40f -> if (gestureSettings.doubleSides) seekTo(player.currentPosition - skip) else if (gestureSettings.singleTap) showController()
+                            x > width * .60f -> if (gestureSettings.doubleSides) seekTo(player.currentPosition + skip) else if (gestureSettings.singleTap) showController()
+                            gestureSettings.doubleCenter -> if (player.isPlaying) player.pause() else player.play()
+                            gestureSettings.singleTap -> showController()
                         }
                     }
                     drag = { downX, _, dx, dy, width, height ->
                         if (axis == null) {
-                            axis = if (kotlin.math.abs(dx) > kotlin.math.abs(dy)) SwipeAxis.Seek
-                                   else if (downX < width / 2f) SwipeAxis.Brightness else SwipeAxis.Volume
+                            val horizontal = kotlin.math.abs(dx) > kotlin.math.abs(dy)
+                            val dp = resources.displayMetrics.density
+                            axis = when {
+                                horizontal && gestureSettings.queueGesture && queue.isNotEmpty() &&
+                                    downX in (24f * dp)..(64f * dp) && dx > 0 -> SwipeAxis.Queue
+                                horizontal -> if (gestureSettings.swipeSeek) SwipeAxis.Seek else SwipeAxis.Disabled
+                                downX < width / 2f -> if (gestureSettings.swipeBrightness) SwipeAxis.Brightness else SwipeAxis.Disabled
+                                else -> if (gestureSettings.swipeVolume) SwipeAxis.Volume else SwipeAxis.Disabled
+                            }
                             playerDebug(ctx, "Drag began: $axis")
                             initialPosition = player.currentPosition
                             initialLevel = if (axis == SwipeAxis.Brightness) brightness else player.volume
                         }
                         when (axis) {
-                            SwipeAxis.Brightness -> changeBrightness(initialLevel - dy / height.coerceAtLeast(1) * 1.65f)
-                            SwipeAxis.Volume -> changeVolume(initialLevel - dy / height.coerceAtLeast(1) * 1.65f)
+                            SwipeAxis.Brightness -> changeBrightness(initialLevel - dy / height.coerceAtLeast(1) * 1.65f * gestureSettings.brightnessSensitivity)
+                            SwipeAxis.Volume -> changeVolume(initialLevel - dy / height.coerceAtLeast(1) * 1.65f * gestureSettings.volumeSensitivity)
+                            SwipeAxis.Queue -> if (dx > resources.displayMetrics.density * 48f / gestureSettings.queueSensitivity) showQueue = true
+                            SwipeAxis.Disabled -> Unit
                             SwipeAxis.Seek -> {
                                 val duration = player.duration
                                 if (duration > 0 && player.isCurrentMediaItemSeekable) {
                                     val span = (duration / 3).coerceIn(30_000L, 180_000L)
-                                    val target = (initialPosition + (span * dx / width.coerceAtLeast(1)).toLong()).coerceIn(0, duration - 1)
+                                    val target = (initialPosition + (span * dx * gestureSettings.seekSensitivity / width.coerceAtLeast(1)).toLong()).coerceIn(0, duration - 1)
                                     pendingSeek = target
                                     feedback("${fmt(target)} / ${fmt(duration)}", target.toFloat() / duration)
                                 } else feedback("This stream cannot be skipped")
@@ -999,7 +1119,7 @@ private fun PlayerScreen(
                     videoSurfaceView?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
                         post {
                             transformProVideo(this, videoSize, videoAngle,
-                                ProFrameMode.values().firstOrNull { it.name == fit } ?: ProFrameMode.Fit)
+                                ProFrameMode.values().firstOrNull { it.name == fit } ?: ProFrameMode.Fit, videoZoom, zoomX, zoomY)
                         }
                     }
                     (activity as? MainActivity)?.playbackTouches = ::routeTouch
@@ -1010,7 +1130,8 @@ private fun PlayerScreen(
                 val observedSize = videoSize
                 val observedAngle = videoAngle
                 host.useController = !pip && !locked
-                host.post { transformProVideo(host, observedSize, observedAngle, selected) }
+                val z = videoZoom; val x = zoomX; val y = zoomY
+                host.post { transformProVideo(host, observedSize, observedAngle, selected, z, x, y) }
             },
             modifier = Modifier.fillMaxSize().safeDrawingPadding(),
         )
@@ -1039,6 +1160,7 @@ private fun PlayerScreen(
                             ProFrameMode.values().forEach { mode ->
                                 DropdownMenuItem(text = { Text((if (fit == mode.name) "✓  " else "") + mode.label) }, onClick = {
                                     fit = mode.name
+                                    videoZoom = 1f
                                     preferences.edit().putString("player_fit", fit).apply()
                                     showPlayerMenu = false
                                     feedback(mode.label)
@@ -1070,15 +1192,23 @@ private fun PlayerScreen(
                                 DropdownMenuItem(text = { Text("Picture-in-picture") }, onClick = { showPlayerMenu = false; enterPip() })
                             }
                             if (eq != null) DropdownMenuItem(text = { Text("Equalizer") }, onClick = { showPlayerMenu = false; showEq = true })
-                            DropdownMenuItem(text = { Text(if (gestures) "Turn off gestures" else "Turn on gestures") }, onClick = {
-                                gestures = !gestures
-                                preferences.edit().putBoolean("player_gestures", gestures).apply()
-                                showPlayerMenu = false
-                                feedback(if (gestures) "Gestures on" else "Gestures off")
-                            })
+                            DropdownMenuItem(text = { Text("Gesture settings") }, onClick = { showPlayerMenu = false; showGestureSettings = true })
+                            if (!incognito && (uri.scheme in setOf("content", "file") ||
+                                (uri.scheme in setOf("http", "https") && uri.encodedQuery == null && uri.userInfo == null))) {
+                                DropdownMenuItem(text = { Text("Play audio in background") }, onClick = {
+                                    showPlayerMenu = false
+                                    if (backgroundAudio.startFrom(player, title, privateItem = false)) onBack()
+                                    else feedback("Background audio is unavailable for this stream")
+                                })
+                            }
                         }
                     }
                 }
+            }
+        }
+        if (!pip && !locked && !controlsVisible && gestureSettings.master && !gestureSettings.singleTap) {
+            TextButton(onClick = { nativeView?.showController() }, modifier = Modifier.align(Alignment.TopEnd).safeDrawingPadding()) {
+                Text("Show controls", color = Color.White)
             }
         }
         if (locked && !pip) {
@@ -1106,6 +1236,9 @@ private fun PlayerScreen(
     }
     ProPlaybackControls(player, showProPlayback) { showProPlayback = false }
     if (showQuality && !pip) ProNetworkQualityDialog(player) { showQuality = false }
+    if (showGestureSettings && !pip) ProGestureSettingsDialog(
+        onDismiss = { showGestureSettings = false }, onApplied = { gestureSettings = it }, queueAvailable = queue.isNotEmpty(),
+    )
     if (showRotate && !pip) ProRotationDialog(screenMode, videoAngle, canRequestScreenMode(activity), { selected ->
         if (activity != null && originalOrientation != null && requestProScreen(activity, selected, originalOrientation)) {
             screenMode = selected
