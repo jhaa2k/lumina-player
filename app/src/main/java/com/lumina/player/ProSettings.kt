@@ -1,0 +1,273 @@
+package com.lumina.player
+
+import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import org.json.JSONTokener
+
+private const val ProSettingsMaxBytes = 2 * 1024 * 1024
+private const val ProSettingsFormat = "com.lumina.player.settings"
+
+private data class ProSetting(
+    val key: String,
+    val label: String,
+    val default: Any,
+    val allowed: (Any) -> Boolean,
+)
+
+private fun flag(key: String, label: String, default: Boolean) =
+    ProSetting(key, label, default) { it is Boolean }
+
+private fun number(key: String, label: String, default: Int, range: IntRange) =
+    ProSetting(key, label, default) { it is Int && it in range }
+
+private fun choice(key: String, label: String, default: String, vararg others: String) =
+    ProSetting(key, label, default) { it is String && (it == default || it in others) }
+
+private data class ProSettingsGroup(
+    val id: String,
+    val prefFile: String,
+    val settings: List<ProSetting>,
+)
+
+// This is the entire export surface. Never enumerate arbitrary preference keys.
+private val proBackupGroups = listOf(
+    ProSettingsGroup("player", "lumina", listOf(
+        number("theme", "Appearance", 0, 0..2),
+        flag("library_grid", "Thumbnail grid", false),
+        choice("player_fit", "Video framing", "Fit", "Fill", "Crop", "Stretch", "Wide", "Standard", "Original"),
+        flag("player_gestures", "Player gestures", true),
+        choice("pro_resume_mode", "Resume mode", "Last", "Start", "Ask"),
+        flag("pro_autonext", "Auto-play next", true),
+        flag("pro_remember_angle", "Remember angle per video", true),
+        flag("pro_sleep_fade", "Sleep fade", true),
+    )),
+    ProSettingsGroup("network", "lumina_network_v1", listOf(
+        choice("buffer", "Network buffer", "AUTO", "LOW", "MEDIUM", "HIGH"),
+        flag("retry", "Retry temporary stream errors", true),
+        flag("history", "Remember secure streams", true),
+    )),
+    ProSettingsGroup("subtitles", "lumina_subtitle_tools", listOf(
+        choice("font", "Subtitle font", "System", "Serif", "Mono"),
+        number("scale", "Subtitle size (%)", 100, 50..200),
+        choice("color", "Subtitle color", "White", "Yellow", "Mint", "Cyan"),
+        number("background", "Subtitle background (%)", 35, 0..100),
+        choice("anchor", "Subtitle position", "Bottom", "Top", "Custom"),
+        number("fraction", "Custom subtitle position (%)", 78, 8..85),
+        flag("outline", "Subtitle outline", true),
+        flag("shadow", "Subtitle shadow", false),
+        flag("bold", "Subtitle bold", false),
+        flag("italic", "Subtitle italic", false),
+    )),
+)
+
+private class ProSettingsProblem(message: String) : Exception(message)
+
+private data class ProSettingChange(val group: ProSettingsGroup, val key: ProSetting, val old: Any, val value: Any)
+private data class ProSettingsPlan(val changes: List<ProSettingChange>, val ignored: Int = 0, val reset: Boolean = false)
+
+private fun proCurrentSetting(context: Context, group: ProSettingsGroup, key: ProSetting): Any {
+    val prefs = context.getSharedPreferences(group.prefFile, Context.MODE_PRIVATE)
+    val value = when (val default = key.default) {
+        is Boolean -> runCatching { prefs.getBoolean(key.key, default) }.getOrDefault(default)
+        is Int -> runCatching { prefs.getInt(key.key, default) }.getOrDefault(default)
+        is String -> runCatching { prefs.getString(key.key, default) ?: default }.getOrDefault(default)
+        else -> error("Invalid backup definition")
+    }
+    return if (key.allowed(value)) value else key.default
+}
+
+private fun proExportSettings(context: Context): ByteArray {
+    val groups = JSONObject()
+    for (group in proBackupGroups) {
+        val data = JSONObject()
+        for (key in group.settings) data.put(key.key, proCurrentSetting(context, group, key))
+        groups.put(group.id, data)
+    }
+    return JSONObject().put("format", ProSettingsFormat).put("version", 1).put("settings", groups)
+        .toString(2).toByteArray(Charsets.UTF_8)
+}
+
+private fun proReadSettingsCapped(input: InputStream): String {
+    val output = ByteArrayOutputStream()
+    val buffer = ByteArray(16 * 1024)
+    var count = 0
+    while (true) {
+        val size = input.read(buffer)
+        if (size < 0) break
+        count += size
+        if (count > ProSettingsMaxBytes) throw ProSettingsProblem("The settings file exceeds 2 MiB.")
+        output.write(buffer, 0, size)
+    }
+    return Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(output.toByteArray()))
+        .toString().removePrefix("\uFEFF")
+}
+
+private fun proPreviewSettings(context: Context, json: String): ProSettingsPlan {
+    val parser = JSONTokener(json)
+    val root = try {
+        parser.nextValue() as? JSONObject
+    } catch (_: org.json.JSONException) { null }
+    if (root == null || parser.nextClean() != '\u0000') throw ProSettingsProblem("This is not a valid settings JSON file.")
+    if (root.opt("format") != ProSettingsFormat || root.opt("version") != 1) throw ProSettingsProblem("This backup format or version is not supported.")
+    val data = root.optJSONObject("settings") ?: throw ProSettingsProblem("The backup has no settings object.")
+    val changes = mutableListOf<ProSettingChange>()
+    var found = 0
+    var ignored = data.keys().asSequence().count { name -> proBackupGroups.none { it.id == name } }
+    for (group in proBackupGroups) {
+        if (!data.has(group.id)) continue
+        val values = data.optJSONObject(group.id) ?: throw ProSettingsProblem("A settings group has the wrong format.")
+        ignored += values.keys().asSequence().count { name -> group.settings.none { it.key == name } }
+        for (key in group.settings) {
+            if (!values.has(key.key)) continue
+            found++
+            val value = values.get(key.key)
+            if (!key.allowed(value)) throw ProSettingsProblem("Invalid value for ${key.label}.")
+            val old = proCurrentSetting(context, group, key)
+            if (old != value) changes += ProSettingChange(group, key, old, value)
+        }
+    }
+    if (found == 0) throw ProSettingsProblem("No supported settings were found in this backup.")
+    return ProSettingsPlan(changes, ignored)
+}
+
+private fun proPreviewReset(context: Context): ProSettingsPlan = ProSettingsPlan(
+    proBackupGroups.flatMap { group ->
+        group.settings.map { ProSettingChange(group, it, proCurrentSetting(context, group, it), it.default) }
+    }.filter { it.old != it.value }, reset = true,
+)
+
+private fun proApplySettings(context: Context, plan: ProSettingsPlan) {
+    fun write(group: ProSettingsGroup, changes: List<ProSettingChange>, restore: Boolean): Boolean {
+        val edit = context.getSharedPreferences(group.prefFile, Context.MODE_PRIVATE).edit()
+        for (change in changes) when (val value = if (restore) change.old else change.value) {
+            is Int -> edit.putInt(change.key.key, value)
+            is Boolean -> edit.putBoolean(change.key.key, value)
+            is String -> edit.putString(change.key.key, value)
+        }
+        return edit.commit()
+    }
+    val changed = mutableListOf<Pair<ProSettingsGroup, List<ProSettingChange>>>()
+    for ((group, settings) in plan.changes.groupBy { it.group }) {
+        changed += group to settings
+        if (!write(group, settings, restore = false)) {
+            val restored = changed.map { (done, values) -> write(done, values, restore = true) }.all { it }
+            throw ProSettingsProblem(if (restored) "Settings could not be saved. Previous values were restored."
+                else "Settings could not be saved completely. Review and reapply your preferences.")
+        }
+    }
+}
+
+private fun proDisplayValue(key: ProSetting, value: Any): String = when {
+    key.key == "theme" -> listOf("System", "Light", "Dark")[value as Int]
+    key.key == "pro_resume_mode" -> when (value) { "Last" -> "Last position"; "Start" -> "Start over"; else -> "Ask" }
+    key.key == "buffer" -> (value as String).lowercase().replaceFirstChar { it.uppercase() }
+    value is Boolean -> if (value) "On" else "Off"
+    else -> value.toString()
+}
+
+@Composable
+fun ProSettingsDialog(onDismiss: () -> Unit, onApplied: () -> Unit = {}) {
+    val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    var preview by remember { mutableStateOf<ProSettingsPlan?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    fun runIo(fallback: String, work: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        message = null
+        scope.launch {
+            try {
+                work()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ProSettingsProblem) {
+                message = e.message ?: fallback
+            } catch (_: Exception) {
+                message = fallback
+            } finally {
+                busy = false
+            }
+        }
+    }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) runIo("Could not write the backup. Choose a writable location.") {
+            withContext(Dispatchers.IO) {
+                val stream = context.contentResolver.openOutputStream(uri, "wt")
+                    ?: throw java.io.IOException("Unavailable output")
+                stream.use { it.write(proExportSettings(context)) }
+            }
+            message = "Settings backup saved."
+        }
+    }
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) runIo("Could not read the backup. Choose a valid UTF-8 settings file.") {
+            preview = withContext(Dispatchers.IO) {
+                val stream = context.contentResolver.openInputStream(uri)
+                    ?: throw java.io.IOException("Unavailable input")
+                stream.use { proPreviewSettings(context, proReadSettingsCapped(it)) }
+            }
+        }
+    }
+    val proposed = preview
+    if (proposed != null) {
+        AlertDialog(
+            onDismissRequest = { if (!busy) preview = null },
+            title = { Text(if (proposed.reset) "Reset preferences?" else "Preview settings import") },
+            text = {
+                Column(Modifier.heightIn(max = 350.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("No media, history, playlists, network links, private-mode settings or credentials will change.")
+                    if (proposed.ignored > 0) Text("${proposed.ignored} unrecognized entries will be skipped.")
+                    if (proposed.changes.isEmpty()) Text("Your settings already match.")
+                    for (change in proposed.changes) {
+                        Text("${change.key.label}: ${proDisplayValue(change.key, change.old)} → ${proDisplayValue(change.key, change.value)}")
+                    }
+                    message?.let { Text(it) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !busy, onClick = {
+                    if (proposed.changes.isEmpty()) preview = null else runIo("Could not apply the settings.") {
+                        withContext(Dispatchers.IO) { proApplySettings(context, proposed) }
+                        preview = null
+                        message = if (proposed.reset) "Defaults restored." else "Settings restored."
+                        onApplied()
+                    }
+                }) { Text(if (proposed.changes.isEmpty()) "Done" else if (proposed.reset) "Restore defaults" else "Apply changes") }
+            },
+            dismissButton = { TextButton(enabled = !busy, onClick = { preview = null; message = null }) { Text("Cancel") } },
+        )
+    } else {
+        AlertDialog(
+            onDismissRequest = { if (!busy) onDismiss() },
+            title = { Text("Settings backup & reset") },
+            text = {
+                Column(Modifier.heightIn(max = 350.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Back up appearance, playback, subtitle style and network preferences. Video files, history, playlists, URLs and credentials are never included.")
+                    OutlinedButton(enabled = !busy, onClick = { save.launch("Lumina-settings.json") }) { Text("Export settings") }
+                    OutlinedButton(enabled = !busy, onClick = { open.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }) { Text("Import settings") }
+                    TextButton(enabled = !busy, onClick = { preview = proPreviewReset(context); message = null }) { Text("Reset preferences") }
+                    if (busy) LinearProgressIndicator()
+                    message?.let { Text(it) }
+                }
+            },
+            confirmButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Done") } },
+        )
+    }
+}

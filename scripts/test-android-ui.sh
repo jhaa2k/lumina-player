@@ -140,6 +140,36 @@ tap_label 'Crop to fill'
 assert_playback_event 'Video size Crop'
 adb exec-out screencap -p > dist/screenshots/05-crop.png
 
+open_player_control() {
+  local label="$1"
+  # Always reopen the transient overlay through the actual player surface.
+  for _ in {1..2}; do
+    adb shell uiautomator dump /sdcard/lumina-window.xml >/dev/null 2>&1 || true
+    adb exec-out cat /sdcard/lumina-window.xml > "$fixture/window.xml"
+    if node_center "$label" >/dev/null 2>&1; then break; fi
+    ui_tap_pulse
+  done
+  tap_label "$label"
+}
+open_player_control 'Rotate video or screen'
+tap_label '90°'
+assert_playback_event 'Manual angle 90'
+assert_playback_event 'Applied video texture angle 90'
+adb exec-out screencap -p > dist/screenshots/06-video-rotation.png
+tap_label 'Landscape left'
+assert_playback_event 'Manual screen LandscapeLeft'
+sleep 2
+adb shell pidof com.lumina.player
+adb exec-out screencap -p > dist/screenshots/07-manual-landscape.png
+python3 - <<'ROT'
+from struct import unpack
+with open("dist/screenshots/07-manual-landscape.png", "rb") as image:
+    width, height = unpack(">II", image.read(24)[16:24])
+assert width > height, f"Manual landscape did not turn the window: {width}x{height}"
+print(f"Manual landscape checked at {width}x{height}")
+ROT
+
+
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 1
 sleep 2

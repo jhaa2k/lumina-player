@@ -68,11 +68,22 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
-import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.common.VideoSize
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+    internal var inPlayerPip by mutableStateOf(false)
+        private set
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration,
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        inPlayerPip = isInPictureInPictureMode
+    }
+
     internal var playbackTouches: ((android.view.MotionEvent, (android.view.MotionEvent) -> Boolean) -> Boolean)? = null
 
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
@@ -133,14 +144,57 @@ fun App(external: Uri?) {
     val prefs = remember { ctx.getSharedPreferences("lumina", 0) }
     var mode by remember { mutableIntStateOf(prefs.getInt("theme", 0).coerceIn(0, 2)) }
     val dark = when (mode) { 1 -> false; 2 -> true; else -> isSystemInDarkTheme() }
-    var playingUri by rememberSaveable { mutableStateOf(external?.toString()) }
+    var playingUri by remember { mutableStateOf<String?>(null) }
     var playingTitle by rememberSaveable { mutableStateOf("Video") }
     var startPosition by rememberSaveable { mutableLongStateOf(0L) }
+    var externalHandled by rememberSaveable { mutableStateOf(false) }
     var recent by remember { mutableStateOf(readRecent(prefs)) }
+    var privateSession by rememberSaveable { mutableStateOf(prefs.getBoolean("pro_incognito", false)) }
+    var playbackQueue by remember { mutableStateOf<List<ProLibraryMedia>>(emptyList()) }
+    var queueIndex by remember { mutableIntStateOf(-1) }
+    var sessionNonce by rememberSaveable { mutableStateOf(java.util.UUID.randomUUID().toString()) }
+    var pendingOpen by remember { mutableStateOf<Triple<Uri,String,Long>?>(null) }
+    var showCollections by remember { mutableStateOf(false) }
+    val library = remember(ctx.applicationContext) { ProLibraryStore(ctx.applicationContext) }
+    val scope = rememberCoroutineScope()
     val stateHolder = rememberSaveableStateHolder()
     val view = LocalView.current
+
+    suspend fun reloadRecent() {
+        val item = library.snapshot().history.firstOrNull { it.uri?.scheme == "content" && it.resumeMs > 0 }
+        recent = item?.uri?.let { RecentVideo(it, item.title, item.resumeMs, item.durationMs) }
+    }
+    fun start(uri: Uri, title: String, position: Long) {
+        sessionNonce = java.util.UUID.randomUUID().toString()
+        playingTitle = title
+        startPosition = position
+        playingUri = uri.toString()
+    }
+    fun requestOpen(uri: Uri, title: String, suggested: Long) {
+        scope.launch {
+            val from = if (privateSession) 0L else maxOf(suggested, runCatching { library.resume(uri) }.getOrDefault(0L))
+            when {
+                from > 0 && prefs.getString("pro_resume_mode", "Last") == "Ask" -> pendingOpen = Triple(uri, title, from)
+                prefs.getString("pro_resume_mode", "Last") == "Start" -> start(uri, title, 0)
+                else -> start(uri, title, from)
+            }
+        }
+    }
+    fun jumpTo(index: Int, useResume: Boolean = false) {
+        val item = playbackQueue.getOrNull(index) ?: return
+        val uri = item.uri ?: return
+        queueIndex = index
+        if (useResume) requestOpen(uri, item.title, item.resumeMs) else start(uri, item.title, 0)
+    }
+    LaunchedEffect(library) {
+        runCatching { library.migrateLegacy(prefs); reloadRecent() }
+        if (external != null && !externalHandled && playingUri == null) {
+            externalHandled = true
+            requestOpen(external, "Video", 0)
+        }
+    }
     SideEffect {
-        (ctx as? ComponentActivity)?.window?.let { window ->
+        playerActivity(ctx)?.window?.let { window ->
             WindowCompat.getInsetsController(window, view).apply {
                 isAppearanceLightStatusBars = !dark && playingUri == null
                 isAppearanceLightNavigationBars = !dark && playingUri == null
@@ -149,25 +203,77 @@ fun App(external: Uri?) {
     }
     LuminaTheme(dark) {
         val uri = playingUri?.let(Uri::parse)
-        if (uri != null) key(uri) {
-            PlayerScreen(uri, playingTitle, startPosition, { position, duration ->
-                if (uri.scheme == "content" && duration > 0 && position >= 0) {
-                    prefs.edit().putString("recent_uri", uri.toString())
-                        .putString("recent_title", playingTitle)
-                        .putLong("recent_position", position)
-                        .putLong("recent_duration", duration).apply()
-                    recent = readRecent(prefs)
-                }
-            }) { playingUri = null }
+        if (uri != null) key(uri, sessionNonce) {
+            val immutableTitle = playingTitle
+            val immutableSession = sessionNonce
+            PlayerScreen(
+                uri, immutableTitle, startPosition, privateSession,
+                onPosition = { position, duration ->
+                    if (!privateSession) {
+                        val sampledAt = System.currentTimeMillis()
+                        scope.launch { runCatching { library.record(uri, immutableTitle, position, duration, immutableSession, sampledAt) } }
+                    }
+                },
+                onFavorite = if (privateSession) null else ({
+                    library.toggleFavorite(uri, immutableTitle)
+                }),
+                queue = playbackQueue.map { it.title },
+                queueIndex = queueIndex,
+                onQueueJump = { jumpTo(it) },
+                onEnded = { if (prefs.getBoolean("pro_autonext", true)) jumpTo(queueIndex + 1) },
+                onBack = {
+                    playingUri = null
+                    scope.launch {
+                        // Let composition dispose and flush the final playback checkpoint.
+                        delay(160)
+                        runCatching { reloadRecent() }
+                    }
+                },
+            )
         } else stateHolder.SaveableStateProvider("library") {
-            Library(mode, recent, {
+            Library(mode, if (privateSession) null else recent, {
                 mode = it
                 prefs.edit().putInt("theme", it).apply()
-            }) { selection, title, from ->
-                playingTitle = title
-                startPosition = from
-                playingUri = selection.toString()
+            }, onCollections = { showCollections = true }, incognito = privateSession,
+                onIncognito = {
+                    privateSession = !privateSession
+                    prefs.edit().putBoolean("pro_incognito", privateSession).apply()
+                }) { selection, title, from ->
+                playbackQueue = emptyList()
+                queueIndex = -1
+                requestOpen(selection, title, from)
             }
+            if (showCollections) ProLibraryPanel(
+                store = library,
+                onOpen = { selection, title, from ->
+                    showCollections = false
+                    playbackQueue = emptyList()
+                    queueIndex = -1
+                    requestOpen(selection, title, from)
+                },
+                onPlayPlaylist = { items, index ->
+                    showCollections = false
+                    playbackQueue = items
+                    val item = items.getOrNull(index)
+                    if (item != null && item.uri != null) {
+                        queueIndex = index
+                        requestOpen(item.uri, item.title, item.resumeMs)
+                    }
+                },
+                onDismiss = {
+                    showCollections = false
+                    scope.launch { runCatching { reloadRecent() } }
+                },
+            )
+        }
+        pendingOpen?.let { (selection, title, from) ->
+            AlertDialog(
+                onDismissRequest = { pendingOpen = null },
+                title = { Text("Continue watching?") },
+                text = { Text("Resume at ${fmt(from)} or start from the beginning.") },
+                confirmButton = { TextButton(onClick = { pendingOpen = null; start(selection, title, from) }) { Text("Resume") } },
+                dismissButton = { TextButton(onClick = { pendingOpen = null; start(selection, title, 0) }) { Text("Start over") } },
+            )
         }
     }
 }
@@ -176,7 +282,7 @@ private enum class VideoOrder(val label: String) {
     Recent("Newest"), Name("A to Z"), Longest("Longest")
 }
 
-private enum class Mark { Play, File, Link, Settings, Search, Back, Expand, Collapse, Sound, Lock, More }
+private enum class Mark { Play, File, Link, Settings, Search, Back, Expand, Collapse, Sound, Lock, More, Rotate }
 
 @Composable
 private fun LuminaMark(mark: Mark, tint: Color, modifier: Modifier = Modifier.size(20.dp)) {
@@ -224,6 +330,12 @@ private fun LuminaMark(mark: Mark, tint: Color, modifier: Modifier = Modifier.si
             Mark.More -> {
                 for (x in listOf(.20f, .50f, .80f)) drawCircle(tint, w*.066f, Offset(w*x,h*.50f))
             }
+            Mark.Rotate -> {
+                drawArc(tint, 28f, 280f, false, Offset(w*.19f,h*.19f),
+                    androidx.compose.ui.geometry.Size(w*.62f,h*.62f), style = Stroke(stroke))
+                line(.78f,.27f,.78f,.06f)
+                line(.78f,.27f,.55f,.27f)
+            }
             Mark.Sound -> {
                 line(.24f,.34f,.24f,.66f); line(.50f,.19f,.50f,.81f); line(.76f,.30f,.76f,.70f)
             }
@@ -240,7 +352,9 @@ private fun ActionMark(mark: Mark, label: String, tint: Color, onClick: () -> Un
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Library(mode: Int, recent: RecentVideo?, setMode: (Int) -> Unit, play: (Uri, String, Long) -> Unit) {
+private fun Library(mode: Int, recent: RecentVideo?, setMode: (Int) -> Unit,
+                    onCollections: () -> Unit, incognito: Boolean, onIncognito: () -> Unit,
+                    play: (Uri, String, Long) -> Unit) {
     val ctx = LocalContext.current
     val colors = MaterialTheme.colorScheme
     var videos by remember { mutableStateOf(emptyList<Video>()) }
@@ -257,6 +371,8 @@ private fun Library(mode: Int, recent: RecentVideo?, setMode: (Int) -> Unit, pla
     var showSort by remember { mutableStateOf(false) }
     var showFolders by remember { mutableStateOf(false) }
     var showUrl by remember { mutableStateOf(false) }
+    var showLibraryDefaults by remember { mutableStateOf(false) }
+    var showSettingsBackup by remember { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         granted = it
         if (it) refresh++
@@ -318,6 +434,9 @@ private fun Library(mode: Int, recent: RecentVideo?, setMode: (Int) -> Unit, pla
                                 text = { Text(if (grid) "Use compact list" else "Use thumbnail grid") },
                                 onClick = { grid = !grid; preferences.edit().putBoolean("library_grid", grid).apply(); showTheme = false },
                             )
+                            DropdownMenuItem(text = { Text("Playback defaults") }, onClick = { showTheme = false; showLibraryDefaults = true })
+                            DropdownMenuItem(text = { Text("Settings backup and reset") }, onClick = { showTheme = false; showSettingsBackup = true })
+                            DropdownMenuItem(text = { Text(if (incognito) "Turn off incognito" else "Start incognito") }, onClick = { showTheme = false; onIncognito() })
                             if (granted) {
                                 DropdownMenuItem(text = { Text("Rescan device videos") }, onClick = { refresh++; showTheme = false })
                             }
@@ -357,6 +476,12 @@ private fun Library(mode: Int, recent: RecentVideo?, setMode: (Int) -> Unit, pla
                     SourceTile("Open file", Mark.File, Modifier.weight(1f), openFile)
                     SourceTile("Open URL", Mark.Link, Modifier.weight(1f)) { showUrl = true }
                 }
+            }
+            item(key = "collections", span = { GridItemSpan(maxLineSpan) }) {
+                OutlinedButton(onClick = onCollections, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text("History, favorites & playlists")
+                }
+                if (incognito) Text("Incognito: new playback is not saved", color = colors.onSurfaceVariant)
             }
             if (granted && ready && !scanFailed && videos.isNotEmpty()) {
                 item(key = "search", span = { GridItemSpan(maxLineSpan) }) {
@@ -420,7 +545,12 @@ private fun Library(mode: Int, recent: RecentVideo?, setMode: (Int) -> Unit, pla
             }
         }
     }
-    if (showUrl) UrlDialog({ showUrl = false }) { url -> showUrl = false; play(Uri.parse(url), "Network stream", 0) }
+    if (showUrl) ProNetworkDialog({ showUrl = false }) { uri -> showUrl = false; play(uri, "Network stream", 0) }
+    if (showLibraryDefaults) ProLibraryDefaults(preferences) { showLibraryDefaults = false }
+    if (showSettingsBackup) ProSettingsDialog(onDismiss = { showSettingsBackup = false }, onApplied = {
+        setMode(preferences.getInt("theme", 0).coerceIn(0, 2))
+        grid = preferences.getBoolean("library_grid", false)
+    })
 }
 
 private fun displayVideoName(ctx: Context, uri: Uri): String = runCatching {
@@ -488,120 +618,28 @@ private fun VideoArtwork(v: Video, modifier: Modifier = Modifier.fillMaxWidth())
 }
 
 @Composable
-private fun UrlDialog(onDismiss: () -> Unit, onPlay: (String) -> Unit) {
-    var url by rememberSaveable { mutableStateOf("") }
-    var submitted by rememberSaveable { mutableStateOf(false) }
-    val candidate = url.trim()
-    val parsed = remember(candidate) { runCatching { java.net.URI(candidate) }.getOrNull() }
-    val valid = parsed?.scheme?.lowercase(Locale.ROOT) in listOf("http", "https") && !parsed?.host.isNullOrEmpty()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Open a stream") },
-        text = {
-            OutlinedTextField(
-                value = url,
-                onValueChange = { url = it },
-                singleLine = true,
-                label = { Text("Video URL") },
-                placeholder = { Text("https://example.com/video.mp4") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                isError = submitted && !valid,
-                supportingText = { Text(if (submitted && !valid) "Enter a valid HTTP or HTTPS address." else "MP4, HLS (.m3u8), or DASH (.mpd)") },
-            )
-        },
-        confirmButton = { Button(onClick = { submitted = true; if (valid) onPlay(candidate) }) { Text("Play") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}
-
-private enum class VideoFit(val title: String, val resize: Int) {
-    Fit("Fit", AspectRatioFrameLayout.RESIZE_MODE_FIT),
-    Crop("Crop to fill", AspectRatioFrameLayout.RESIZE_MODE_ZOOM),
-    Stretch("Stretch", AspectRatioFrameLayout.RESIZE_MODE_FILL),
-}
-
-/**
- * Watch touches before dispatching them to Media3. Drags in the video body take
- * over only after touch slop, so taps on native controls still work normally.
- */
-private class GesturePlayerView(context: Context) : PlayerView(context) {
-    var canGesture: () -> Boolean = { false }
-    var controllerVisible: () -> Boolean = { true }
-    var drag: (Float, Float, Float, Float, Int, Int) -> Unit = { _, _, _, _, _, _ -> }
-    var finish: (Boolean) -> Unit = {}
-    var doubleTap: (Float, Int) -> Unit = { _, _ -> }
-
-    private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
-    private var downX = 0f
-    private var downY = 0f
-    private var eligible = false
-    private var trackingTaps = false
-    private var dragging = false
-    private val tapDetector = android.view.GestureDetector(context, object : android.view.GestureDetector.SimpleOnGestureListener() {
-        override fun onDown(e: android.view.MotionEvent): Boolean = true
-        override fun onSingleTapConfirmed(e: android.view.MotionEvent): Boolean {
-            if (canGesture()) showController()
-            return true
-        }
-        override fun onDoubleTap(e: android.view.MotionEvent): Boolean {
-            if (canGesture()) doubleTap(e.x, width)
-            return true
-        }
-    })
-
-    fun routeTouch(event: android.view.MotionEvent, forward: (android.view.MotionEvent) -> Boolean): Boolean {
-        val origin = IntArray(2)
-        getLocationOnScreen(origin)
-        val x = event.rawX - origin[0]
-        val y = event.rawY - origin[1]
-        when (event.actionMasked) {
-            android.view.MotionEvent.ACTION_DOWN -> {
-                downX = x; downY = y
-                eligible = canGesture() && width > 0 && downX in 0f..width.toFloat() && downY > height * .14f && downY < height * .78f
-                playerDebug(context, "Video touch ${downX.toInt()},${downY.toInt()} in ${width}x${height}; gestures=$eligible")
-                trackingTaps = eligible && !controllerVisible()
-                dragging = false
-                if (trackingTaps) return tapDetector.onTouchEvent(event)
-                val handled = forward(event)
-                return eligible || handled
-            }
-            android.view.MotionEvent.ACTION_MOVE -> {
-                val dx = x - downX
-                val dy = y - downY
-                if (eligible && !dragging && maxOf(kotlin.math.abs(dx), kotlin.math.abs(dy)) > slop) {
-                    val cancel = android.view.MotionEvent.obtain(event)
-                    cancel.action = android.view.MotionEvent.ACTION_CANCEL
-                    if (trackingTaps) tapDetector.onTouchEvent(cancel) else forward(cancel)
-                    cancel.recycle()
-                    dragging = true
-                }
-                if (dragging) {
-                    drag(downX, downY, dx, dy, width, height)
-                    return true
+private fun ProLibraryDefaults(preferences: android.content.SharedPreferences, onDismiss: () -> Unit) {
+    var mode by remember { mutableStateOf(preferences.getString("pro_resume_mode", "Last")) }
+    var next by remember { mutableStateOf(preferences.getBoolean("pro_autonext", true)) }
+    var rememberAngle by remember { mutableStateOf(preferences.getBoolean("pro_remember_angle", true)) }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Playback defaults") }, text = {
+        Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+            listOf("Last" to "Resume last position", "Start" to "Start from beginning", "Ask" to "Ask when opening").forEach { (value, label) ->
+                TextButton(onClick = { mode = value; preferences.edit().putString("pro_resume_mode", value).apply() }) {
+                    Text(if (mode == value) "✓ $label" else label)
                 }
             }
-            android.view.MotionEvent.ACTION_POINTER_DOWN -> {
-                if (dragging) { finish(false); dragging = false }
-                eligible = false
-                if (trackingTaps) {
-                    val cancel = android.view.MotionEvent.obtain(event)
-                    cancel.action = android.view.MotionEvent.ACTION_CANCEL
-                    tapDetector.onTouchEvent(cancel)
-                    cancel.recycle()
-                }
+            HorizontalDivider()
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Auto-play next in playlist", Modifier.weight(1f))
+                Switch(next, { next = it; preferences.edit().putBoolean("pro_autonext", it).apply() })
             }
-            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
-                if (dragging) {
-                    finish(event.actionMasked == android.view.MotionEvent.ACTION_UP)
-                    dragging = false
-                    eligible = false
-                    trackingTaps = false
-                    return true
-                }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Remember video angle per item", Modifier.weight(1f))
+                Switch(rememberAngle, { rememberAngle = it; preferences.edit().putBoolean("pro_remember_angle", it).apply() })
             }
         }
-        return if (trackingTaps) tapDetector.onTouchEvent(event) else forward(event)
-    }
+    }, confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } })
 }
 
 private enum class SwipeAxis { Seek, Brightness, Volume }
@@ -620,7 +658,12 @@ private fun playerDebug(context: Context, event: String) {
 }
 
 @Composable
-private fun PlayerScreen(uri: Uri, title: String, startPosition: Long, onPosition: (Long, Long) -> Unit, onBack: () -> Unit) {
+private fun PlayerScreen(
+    uri: Uri, title: String, startPosition: Long, incognito: Boolean,
+    onPosition: (Long, Long) -> Unit, onFavorite: (suspend () -> Boolean)?,
+    queue: List<String>, queueIndex: Int, onQueueJump: (Int) -> Unit,
+    onEnded: () -> Unit, onBack: () -> Unit,
+) {
     val ctx = LocalContext.current
     val view = LocalView.current
     val activity = playerActivity(ctx)
@@ -633,14 +676,25 @@ private fun PlayerScreen(uri: Uri, title: String, startPosition: Long, onPositio
     var locked by rememberSaveable { mutableStateOf(false) }
     var showPlayerMenu by remember { mutableStateOf(false) }
     var showEq by remember { mutableStateOf(false) }
+    var showRotate by remember { mutableStateOf(false) }
+    var showProPlayback by remember { mutableStateOf(false) }
+    var showProSubtitle by remember { mutableStateOf(false) }
+    var showQueue by remember { mutableStateOf(false) }
+    var showPictureSound by remember { mutableStateOf(false) }
+    var showQuality by remember { mutableStateOf(false) }
+    var screenMode by rememberSaveable { mutableStateOf(ProScreenMode.Auto) }
+    val originalOrientation = remember(activity) { activity?.requestedOrientation }
+    val saveAngle = !incognito && preferences.getBoolean("pro_remember_angle", true)
+    val angleKey = remember(uri) { rotationKey(uri) }
+    var videoAngle by rememberSaveable(uri.toString()) { mutableIntStateOf(if (saveAngle) preferences.getInt(angleKey, 0).takeIf { it in listOf(0,90,180,270) } ?: 0 else 0) }
+    var videoSize by remember { mutableStateOf(VideoSize.UNKNOWN) }
+    val pip = (activity as? MainActivity)?.inPlayerPip == true
+    val playerScope = rememberCoroutineScope()
     var controlsVisible by remember { mutableStateOf(true) }
     var playbackFailed by remember { mutableStateOf(false) }
     var hud by remember { mutableStateOf<PlaybackHud?>(null) }
     var hudRevision by remember { mutableIntStateOf(0) }
     var nativeView by remember { mutableStateOf<PlayerView?>(null) }
-    var subtitle by remember { mutableStateOf<MediaItem.SubtitleConfiguration?>(null) }
-    var subtitleName by remember { mutableStateOf<String?>(null) }
-    var playAfterSubtitlePicker by remember { mutableStateOf(false) }
     val originalBrightness = remember(window) { window?.attributes?.screenBrightness ?: -1f }
     var brightness by remember(window) {
         mutableFloatStateOf(if (originalBrightness >= 0f) originalBrightness else {
@@ -649,8 +703,16 @@ private fun PlayerScreen(uri: Uri, title: String, startPosition: Long, onPositio
     }
     val publishPosition by rememberUpdatedState(onPosition)
     val player = remember(uri) {
-        ExoPlayer.Builder(ctx).build().apply { setMediaItem(MediaItem.fromUri(uri), startPosition); prepare(); playWhenReady = true }
+        proNetworkConfigure(ExoPlayer.Builder(ctx), ctx, uri).build().apply {
+            setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true)
+            setHandleAudioBecomingNoisy(true)
+            setMediaItem(MediaItem.fromUri(uri), startPosition)
+            prepare()
+            playWhenReady = true
+        }
     }
+    val exports = rememberProExportControls(player, texture = { nativeView?.videoSurfaceView as? android.view.TextureView },
+        enabled = !incognito && !pip)
     var session by remember { mutableIntStateOf(player.audioSessionId) }
     val eq = remember(session) {
         if (session != 0) runCatching { android.media.audiofx.Equalizer(0, session).apply { enabled = true } }.getOrNull() else null
@@ -684,32 +746,6 @@ private fun PlayerScreen(uri: Uri, title: String, startPosition: Long, onPositio
         player.volume = value.coerceIn(0f, 1f)
         feedback("Player volume ${(player.volume * 100).toInt()}%", player.volume)
     }
-    fun updateSubtitles(value: MediaItem.SubtitleConfiguration?, name: String?, keepPlaying: Boolean = player.playWhenReady) {
-        val at = if (player.isCurrentMediaItemSeekable) player.currentPosition else androidx.media3.common.C.TIME_UNSET
-        val updated = MediaItem.Builder().setUri(uri).setSubtitleConfigurations(listOfNotNull(value)).build()
-        subtitle = value
-        subtitleName = name
-        playbackFailed = false
-        player.setMediaItem(updated, at)
-        player.prepare()
-        player.playWhenReady = keepPlaying
-        feedback(if (value == null) "External subtitles removed" else "Subtitles added")
-        playerDebug(ctx, if (value == null) "External subtitles removed" else "External subtitles attached")
-    }
-    val pickSubtitle = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { selected ->
-        if (selected != null) {
-            val name = displayVideoName(ctx, selected)
-            val mime = when (name.substringAfterLast('.').lowercase(Locale.ROOT)) {
-                "srt" -> "application/x-subrip"
-                "vtt" -> "text/vtt"
-                else -> null
-            }
-            if (mime == null) feedback("Choose an SRT or WebVTT subtitle file")
-            else updateSubtitles(MediaItem.SubtitleConfiguration.Builder(selected)
-                .setMimeType(mime).setLabel(name)
-                .setSelectionFlags(androidx.media3.common.C.SELECTION_FLAG_DEFAULT).build(), name, playAfterSubtitlePicker)
-        }
-    }
     fun setTouchLock(value: Boolean) {
         locked = value
         hud = null
@@ -725,10 +761,45 @@ private fun PlayerScreen(uri: Uri, title: String, startPosition: Long, onPositio
         if (hud != null) { delay(1200); hud = null }
     }
     LaunchedEffect(player) {
-        if (uri.scheme == "content") while (true) {
-            delay(5_000)
+        if (!incognito) while (true) {
+            delay(700)
             if (player.isPlaying) savePosition()
         }
+    }
+    DisposableEffect(activity) {
+        onDispose {
+            if (activity != null && originalOrientation != null) {
+                runCatching { activity.requestedOrientation = originalOrientation }
+            }
+        }
+    }
+    LaunchedEffect(pip, window) {
+        if (pip) {
+            showPlayerMenu = false
+            showRotate = false
+            showProPlayback = false
+            showProSubtitle = false
+            showQueue = false
+            showEq = false
+            showPictureSound = false
+            showQuality = false
+            window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = originalBrightness } }
+            nativeView?.hideController()
+            hud = null
+        }
+    }
+    fun enterPip() {
+        if (activity == null || !ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            feedback("Picture-in-picture is unavailable here")
+            return
+        }
+        val now = player.videoSize
+        val ratio = if (now.width > 0 && now.height > 0) (now.width.toFloat() / now.height).coerceIn(.43f, 2.32f) else 16f / 9f
+        val success = runCatching {
+            activity.enterPictureInPictureMode(android.app.PictureInPictureParams.Builder()
+                .setAspectRatio(android.util.Rational((ratio * 1000f).toInt(), 1000)).build())
+        }.getOrDefault(false)
+        if (!success) feedback("Picture-in-picture could not start")
     }
     DisposableEffect(window) {
         onDispose { window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = originalBrightness } } }
@@ -744,8 +815,19 @@ private fun PlayerScreen(uri: Uri, title: String, startPosition: Long, onPositio
     DisposableEffect(player) {
         val l = object : Player.Listener {
             override fun onAudioSessionIdChanged(id: Int) { session = id }
+            override fun onVideoSizeChanged(size: VideoSize) { videoSize = size }
+            override fun onIsPlayingChanged(value: Boolean) {
+                if (!value) savePosition()
+            }
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) savePosition()
+            }
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY) playerDebug(ctx, "Playback ready")
+                if (playbackState == Player.STATE_READY) {
+                    playerDebug(ctx, "Playback ready")
+                    playerScope.launch { proNetworkRememberPlayback(ctx, uri, incognito) }
+                }
+                if (playbackState == Player.STATE_ENDED) { savePosition(); onEnded() }
             }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 playerDebug(ctx, "Player error: ${error.errorCodeName}")
@@ -754,7 +836,10 @@ private fun PlayerScreen(uri: Uri, title: String, startPosition: Long, onPositio
         }
         val lifecycle = activity?.lifecycle
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) { savePosition(); player.pause() }
+            if (event == Lifecycle.Event.ON_STOP) {
+                savePosition()
+                if (activity?.isInPictureInPictureMode != true) player.pause()
+            }
         }
         player.addListener(l)
         lifecycle?.addObserver(observer)
@@ -772,18 +857,18 @@ private fun PlayerScreen(uri: Uri, title: String, startPosition: Long, onPositio
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
             factory = {
-                GesturePlayerView(it).apply {
+                (android.view.LayoutInflater.from(it).inflate(R.layout.lumina_player_view, null, false) as GesturePlayerView).apply {
                     var axis: SwipeAxis? = null
                     var initialPosition = 0L
                     var initialLevel = 0f
                     var pendingSeek: Long? = null
-                    canGesture = { gestures && !locked && !playbackFailed }
+                    canGesture = { gestures && !locked && !playbackFailed && (activity as? MainActivity)?.inPlayerPip != true }
                     controllerVisible = { controlsVisible }
                     doubleTap = { x, width ->
                         when {
                             x < width * .42f -> seekTo(player.currentPosition - 10_000L)
                             x > width * .58f -> seekTo(player.currentPosition + 10_000L)
-                            else -> showController()
+                            else -> if (player.isPlaying) player.pause() else player.play()
                         }
                     }
                     drag = { downX, _, dx, dy, width, height ->
@@ -825,14 +910,26 @@ private fun PlayerScreen(uri: Uri, title: String, startPosition: Long, onPositio
                         controlsVisible = visibility == android.view.View.VISIBLE
                     })
                     nativeView = this
+                    videoSurfaceView?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                        post {
+                            transformProVideo(this, videoSize, videoAngle,
+                                ProFrameMode.values().firstOrNull { it.name == fit } ?: ProFrameMode.Fit)
+                        }
+                    }
                     (activity as? MainActivity)?.playbackTouches = ::routeTouch
                 }
             },
-            update = { it.resizeMode = VideoFit.values().firstOrNull { mode -> mode.name == fit }?.resize ?: VideoFit.Fit.resize },
+            update = { host ->
+                val selected = ProFrameMode.values().firstOrNull { it.name == fit } ?: ProFrameMode.Fit
+                val observedSize = videoSize
+                val observedAngle = videoAngle
+                host.useController = !pip && !locked
+                host.post { transformProVideo(host, observedSize, observedAngle, selected) }
+            },
             modifier = Modifier.fillMaxSize().safeDrawingPadding(),
         )
         val overlay = hud
-        if (overlay != null && !locked && !playbackFailed) {
+        if (overlay != null && !locked && !playbackFailed && !pip) {
             Surface(Modifier.align(Alignment.Center).padding(20.dp), shape = RoundedCornerShape(16.dp), color = Color(0xE61C211D), contentColor = Color.White) {
                 Column(Modifier.widthIn(min = 160.dp).padding(horizontal = 18.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(overlay.label, style = MaterialTheme.typography.titleSmall)
@@ -842,17 +939,18 @@ private fun PlayerScreen(uri: Uri, title: String, startPosition: Long, onPositio
                 }
             }
         }
-        AnimatedVisibility(visible = !locked && (controlsVisible || playbackFailed || showPlayerMenu), enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(visible = !pip && !locked && (controlsVisible || playbackFailed || showPlayerMenu), enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.88f), Color.Transparent)))) {
                 Row(Modifier.fillMaxWidth().safeDrawingPadding().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     ActionMark(Mark.Back, "Back to library", Color.White, onBack)
                     Text(title, modifier = Modifier.weight(1f).padding(horizontal = 3.dp), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                    ActionMark(Mark.Rotate, "Rotate video or screen", Color.White) { showRotate = true }
                     ActionMark(Mark.Lock, "Lock controls", Color.White) { setTouchLock(true) }
                     ActionMark(if (immersive) Mark.Collapse else Mark.Expand, if (immersive) "Exit fullscreen" else "Fullscreen", Color.White) { immersive = !immersive }
                     Box {
                         ActionMark(Mark.More, "Playback options", Color.White) { showPlayerMenu = true }
                         DropdownMenu(expanded = showPlayerMenu, onDismissRequest = { showPlayerMenu = false }) {
-                            VideoFit.values().forEach { mode ->
+                            ProFrameMode.values().forEach { mode ->
                                 DropdownMenuItem(text = { Text((if (fit == mode.name) "✓  " else "") + mode.title) }, onClick = {
                                     fit = mode.name
                                     preferences.edit().putString("player_fit", fit).apply()
@@ -862,11 +960,29 @@ private fun PlayerScreen(uri: Uri, title: String, startPosition: Long, onPositio
                                 })
                             }
                             HorizontalDivider()
-                            DropdownMenuItem(text = { Text("Add subtitle file") }, onClick = { showPlayerMenu = false; playAfterSubtitlePicker = player.playWhenReady; pickSubtitle.launch(arrayOf("*/*")) })
-                            if (subtitle != null) DropdownMenuItem(text = { Text("Remove $subtitleName", maxLines = 1, overflow = TextOverflow.Ellipsis) }, onClick = {
+                            DropdownMenuItem(text = { Text("Playback tools") }, onClick = { showPlayerMenu = false; showProPlayback = true })
+                            DropdownMenuItem(text = { Text("Subtitle tools") }, onClick = { showPlayerMenu = false; showProSubtitle = true })
+                            DropdownMenuItem(text = { Text("Brightness and volume") }, onClick = { showPlayerMenu = false; showPictureSound = true })
+                            if (uri.scheme in setOf("http", "https") && proNetworkCanChooseQuality(player)) {
+                                DropdownMenuItem(text = { Text("Stream quality") }, onClick = { showPlayerMenu = false; showQuality = true })
+                            }
+                            if (!incognito) DropdownMenuItem(text = { Text("Save frame as PNG") }, onClick = { showPlayerMenu = false; exports.saveFrame() })
+                            if (!incognito && uri.scheme in setOf("content", "file")) DropdownMenuItem(text = { Text("Export MP4 clip") }, onClick = { showPlayerMenu = false; exports.openClip() })
+                            if (queue.isNotEmpty()) {
+                                DropdownMenuItem(text = { Text("Playlist queue") }, onClick = { showPlayerMenu = false; showQueue = true })
+                                DropdownMenuItem(text = { Text("Previous video") }, enabled = queueIndex > 0, onClick = { showPlayerMenu = false; onQueueJump(queueIndex - 1) })
+                                DropdownMenuItem(text = { Text("Next video") }, enabled = queueIndex + 1 < queue.size, onClick = { showPlayerMenu = false; onQueueJump(queueIndex + 1) })
+                            }
+                            if (onFavorite != null) DropdownMenuItem(text = { Text("Toggle favorite") }, onClick = {
                                 showPlayerMenu = false
-                                updateSubtitles(null, null)
+                                playerScope.launch {
+                                    runCatching { onFavorite() }.onSuccess { feedback(if (it) "Added to favorites" else "Removed from favorites") }
+                                        .onFailure { feedback("Could not save favorite") }
+                                }
                             })
+                            if (ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+                                DropdownMenuItem(text = { Text("Picture-in-picture") }, onClick = { showPlayerMenu = false; enterPip() })
+                            }
                             if (eq != null) DropdownMenuItem(text = { Text("Equalizer") }, onClick = { showPlayerMenu = false; showEq = true })
                             DropdownMenuItem(text = { Text(if (gestures) "Turn off gestures" else "Turn on gestures") }, onClick = {
                                 gestures = !gestures
@@ -879,7 +995,7 @@ private fun PlayerScreen(uri: Uri, title: String, startPosition: Long, onPositio
                 }
             }
         }
-        if (locked) {
+        if (locked && !pip) {
             Surface(
                 modifier = Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp),
                 color = Color(0xDB172019), contentColor = Color.White, shape = RoundedCornerShape(18.dp),
@@ -887,7 +1003,7 @@ private fun PlayerScreen(uri: Uri, title: String, startPosition: Long, onPositio
                 TextButton(onClick = { setTouchLock(false) }, colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) { Text("Unlock controls") }
             }
         }
-        if (playbackFailed && !locked) {
+        if (playbackFailed && !locked && !pip) {
             Surface(
                 modifier = Modifier.align(Alignment.Center).padding(24.dp).widthIn(max = 380.dp),
                 color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp),
@@ -899,7 +1015,47 @@ private fun PlayerScreen(uri: Uri, title: String, startPosition: Long, onPositio
                 }
             }
         }
+        ProSubtitleControls(player, showProSubtitle, { showProSubtitle = false }, Modifier.matchParentSize(),
+            mediaUri = uri, controlsAreVisible = controlsVisible, rememberTrack = !incognito)
     }
+    ProPlaybackControls(player, showProPlayback) { showProPlayback = false }
+    if (showQuality && !pip) ProNetworkQualityDialog(player) { showQuality = false }
+    if (showRotate && !pip) ProRotationDialog(screenMode, videoAngle, canRequestScreenMode(activity), { selected ->
+        if (activity != null && originalOrientation != null && requestProScreen(activity, selected, originalOrientation)) {
+            screenMode = selected
+            showRotate = false
+            feedback(selected.label)
+            playerDebug(ctx, "Manual screen ${selected.name}")
+        }
+    }, { selected ->
+        videoAngle = selected
+        if (saveAngle) preferences.edit().putInt(angleKey, selected).apply()
+        feedback("Video angle $selected°")
+        playerDebug(ctx, "Manual angle $selected")
+    }, { showRotate = false })
+    if (showPictureSound && !pip) {
+        var gain by remember { mutableFloatStateOf(player.volume) }
+        AlertDialog(onDismissRequest = { showPictureSound = false }, title = { Text("Brightness and volume") }, text = {
+            Column {
+                Text("Screen brightness")
+                Slider(brightness, ::changeBrightness, valueRange = .05f..1f)
+                TextButton(onClick = {
+                    window?.let { it.attributes = it.attributes.apply { screenBrightness = originalBrightness } }
+                    showPictureSound = false
+                }) { Text("Use system brightness") }
+                Text("Player volume")
+                Slider(gain, { gain = it; changeVolume(it) })
+            }
+        }, confirmButton = { TextButton(onClick = { showPictureSound = false }) { Text("Done") } })
+    }
+    if (showQueue && queue.isNotEmpty()) AlertDialog(
+        onDismissRequest = { showQueue = false }, title = { Text("Playlist queue") },
+        text = { Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+            queue.forEachIndexed { index, name -> TextButton(onClick = { showQueue = false; onQueueJump(index) }) {
+                Text(if (index == queueIndex) "Playing · $name" else name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            } }
+        } }, confirmButton = { TextButton(onClick = { showQueue = false }) { Text("Done") } },
+    )
     if (showEq && eq != null) EqualizerDialog(eq) { showEq = false }
 }
 

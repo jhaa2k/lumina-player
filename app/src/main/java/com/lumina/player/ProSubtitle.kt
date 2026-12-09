@@ -1,0 +1,411 @@
+package com.lumina.player
+
+import android.content.ContentResolver
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color as NativeColor
+import android.graphics.Typeface
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.text.Html
+import android.text.Layout
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.C
+import androidx.media3.common.Player
+import androidx.media3.common.text.Cue
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.CaptionStyleCompat
+import androidx.media3.ui.SubtitleView
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
+import java.security.MessageDigest
+import kotlin.math.roundToInt
+
+private const val PRO_SUBTITLE_MAX_BYTES = 4 * 1024 * 1024
+private const val PRO_SUBTITLE_MAX_OFFSET = 60_000
+private val proSubtitleEncodings = listOf("Auto", "UTF-8", "UTF-16LE", "UTF-16BE", "windows-1252", "ISO-8859-1", "Shift_JIS", "GB18030")
+private val proSubtitleFonts = listOf("System", "Serif", "Mono")
+private val proSubtitleColors = listOf("White", "Yellow", "Mint", "Cyan")
+private val proSubtitleAnchors = listOf("Bottom", "Top", "Custom")
+
+private data class ProSubtitleLoad(val document: Uri, val charset: String, val delay: Int)
+private data class ProSubtitleStyle(
+    val font: String = "System",
+    val scale: Int = 100,
+    val color: String = "White",
+    val background: Int = 35,
+    val anchor: String = "Bottom",
+    val fraction: Int = 78,
+    val outline: Boolean = true,
+    val shadow: Boolean = false,
+    val bold: Boolean = false,
+    val italic: Boolean = false,
+) {
+    fun captionStyle(): CaptionStyleCompat {
+        val typeface = when (font) { "Serif" -> Typeface.SERIF; "Mono" -> Typeface.MONOSPACE; else -> Typeface.DEFAULT }
+        val weight = (if (bold) Typeface.BOLD else 0) or (if (italic) Typeface.ITALIC else 0)
+        val ink = when (color) {
+            "Yellow" -> 0xFFFFEB93.toInt()
+            "Mint" -> 0xFFBFFFE0.toInt()
+            "Cyan" -> 0xFFAEEEFF.toInt()
+            else -> NativeColor.WHITE
+        }
+        return CaptionStyleCompat(
+            ink, NativeColor.argb(background * 255 / 100, 0, 0, 0), NativeColor.TRANSPARENT,
+            when { outline -> CaptionStyleCompat.EDGE_TYPE_OUTLINE; shadow -> CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW; else -> CaptionStyleCompat.EDGE_TYPE_NONE },
+            NativeColor.BLACK, Typeface.create(typeface, weight),
+        )
+    }
+}
+
+private suspend fun proSubtitleRead(context: Context, uri: Uri, charset: String): ProSubtitleTrack = withContext(Dispatchers.IO) {
+    require(uri.scheme == ContentResolver.SCHEME_CONTENT) { "Open a subtitle from the file picker." }
+    val scope = currentCoroutineContext()
+    val name = runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }
+    }.getOrNull() ?: "External subtitle"
+    val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+        val output = ByteArrayOutputStream()
+        val chunk = ByteArray(8192)
+        while (true) {
+            scope.ensureActive()
+            val count = input.read(chunk)
+            if (count < 0) break
+            require(output.size() + count <= PRO_SUBTITLE_MAX_BYTES) { "Subtitle files must be 4 MiB or smaller." }
+            if (count > 0) output.write(chunk, 0, count)
+        }
+        output.toByteArray()
+    } ?: error("The subtitle file is no longer available.")
+    val detected = when {
+        bytes.size >= 3 && bytes[0] == 0xef.toByte() && bytes[1] == 0xbb.toByte() && bytes[2] == 0xbf.toByte() -> "UTF-8"
+        bytes.size >= 2 && bytes[0] == 0xff.toByte() && bytes[1] == 0xfe.toByte() -> "UTF-16LE"
+        bytes.size >= 2 && bytes[0] == 0xfe.toByte() && bytes[1] == 0xff.toByte() -> "UTF-16BE"
+        else -> "UTF-8"
+    }
+    val body = try {
+        Charset.forName(if (charset == "Auto") detected else charset).newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
+            .decode(ByteBuffer.wrap(bytes)).toString().removePrefix("\uFEFF")
+    } catch (_: java.nio.charset.CharacterCodingException) {
+        error("This file can't be read with $charset encoding. Choose another encoding and try again.")
+    }
+    proSubtitleParse(name, body, { text -> Html.fromHtml(text.replace("\n", "<br>"), Html.FROM_HTML_MODE_LEGACY).toString() }) { scope.ensureActive() }
+}
+
+private fun proSubtitleMediaKey(mediaUri: Uri?): String? {
+    if (mediaUri == null) return null
+    return "media_" + MessageDigest.getInstance("SHA-256").digest(mediaUri.toString().toByteArray(Charsets.UTF_8))
+        .joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+}
+
+@Composable
+fun ProSubtitleControls(
+    player: ExoPlayer,
+    visible: Boolean,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    mediaUri: Uri? = null,
+    controlsAreVisible: Boolean = false,
+    rememberTrack: Boolean = true,
+) {
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("lumina_subtitle_tools", Context.MODE_PRIVATE) }
+    val itemKey = remember(mediaUri, rememberTrack) { proSubtitleMediaKey(mediaUri).takeIf { rememberTrack } }
+    var style by remember(prefs) {
+        mutableStateOf(ProSubtitleStyle(
+            font = prefs.getString("font", "System").takeIf { it in proSubtitleFonts } ?: "System",
+            scale = prefs.getInt("scale", 100).coerceIn(50, 200),
+            color = prefs.getString("color", "White").takeIf { it in proSubtitleColors } ?: "White",
+            background = prefs.getInt("background", 35).coerceIn(0, 100),
+            anchor = prefs.getString("anchor", "Bottom").takeIf { it in proSubtitleAnchors } ?: "Bottom",
+            fraction = prefs.getInt("fraction", 78).coerceIn(8, 85),
+            outline = prefs.getBoolean("outline", true),
+            shadow = prefs.getBoolean("shadow", false),
+            bold = prefs.getBoolean("bold", false),
+            italic = prefs.getBoolean("italic", false),
+        ))
+    }
+    fun applyStyle(value: ProSubtitleStyle) {
+        style = value
+        prefs.edit().putString("font", value.font).putInt("scale", value.scale)
+            .putString("color", value.color).putInt("background", value.background)
+            .putString("anchor", value.anchor).putInt("fraction", value.fraction)
+            .putBoolean("outline", value.outline).putBoolean("shadow", value.shadow)
+            .putBoolean("bold", value.bold).putBoolean("italic", value.italic).apply()
+    }
+    var track by remember(player) { mutableStateOf<ProSubtitleTrack?>(null) }
+    var document by remember(player) { mutableStateOf<Uri?>(null) }
+    var candidate by remember(player) { mutableStateOf<Uri?>(null) }
+    var encoding by remember(player) { mutableStateOf("Auto") }
+    var documentEncoding by remember(player) { mutableStateOf("Auto") }
+    var delayMs by remember(player) { mutableIntStateOf(0) }
+    var delayInput by remember(player) { mutableStateOf("0") }
+    var pending by remember(player) { mutableStateOf<ProSubtitleLoad?>(null) }
+    var loadIssue by remember(player) { mutableStateOf<String?>(null) }
+    var persistIssue by remember(player) { mutableStateOf(false) }
+    var position by remember(player) { mutableLongStateOf(player.currentPosition.coerceAtLeast(0)) }
+    val active = track != null
+    fun rememberDocument() {
+        val selected = document ?: return
+        val key = itemKey ?: return
+        val granted = context.contentResolver.persistedUriPermissions.any { it.uri == selected && it.isReadPermission }
+        persistIssue = !granted
+        if (granted) prefs.edit().putString("${key}_uri", selected.toString())
+            .putString("${key}_encoding", documentEncoding).putInt("${key}_delay", delayMs).apply()
+    }
+    fun setDelay(value: Int) {
+        delayMs = value.coerceIn(-PRO_SUBTITLE_MAX_OFFSET, PRO_SUBTITLE_MAX_OFFSET)
+        delayInput = delayMs.toString()
+        rememberDocument()
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            if (itemKey != null) runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            candidate = uri
+            loadIssue = null
+            pending = ProSubtitleLoad(uri, encoding, if (document == uri) delayMs else 0)
+        }
+    }
+    LaunchedEffect(player, itemKey) {
+        val key = itemKey ?: return@LaunchedEffect
+        val saved = prefs.getString("${key}_uri", null)?.let(Uri::parse) ?: return@LaunchedEffect
+        val charset = prefs.getString("${key}_encoding", "Auto").takeIf { it in proSubtitleEncodings } ?: "Auto"
+        val offset = prefs.getInt("${key}_delay", 0).coerceIn(-PRO_SUBTITLE_MAX_OFFSET, PRO_SUBTITLE_MAX_OFFSET)
+        candidate = saved
+        pending = ProSubtitleLoad(saved, charset, offset)
+    }
+    LaunchedEffect(pending) {
+        val job = pending ?: return@LaunchedEffect
+        try {
+            val parsed = proSubtitleRead(context, job.document, job.charset)
+            if (pending != job) return@LaunchedEffect
+            track = parsed
+            document = job.document
+            candidate = job.document
+            encoding = job.charset
+            documentEncoding = job.charset
+            delayMs = job.delay
+            delayInput = delayMs.toString()
+            loadIssue = null
+            rememberDocument()
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: SecurityException) {
+            loadIssue = "Lumina can't read this subtitle anymore. Reopen it from your files."
+        } catch (invalid: IllegalArgumentException) {
+            loadIssue = invalid.message ?: "This subtitle is not supported."
+        } catch (invalid: IllegalStateException) {
+            loadIssue = invalid.message ?: "This subtitle is not supported."
+        } catch (_: Exception) {
+            loadIssue = "Could not open the subtitle. Check the file or choose it again."
+        }
+        if (pending == job) pending = null
+    }
+    DisposableEffect(player, active) {
+        if (!active) return@DisposableEffect onDispose {}
+        val priorDisabled = player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+        val listener = object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                position = player.currentPosition.coerceAtLeast(0)
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            if (!priorDisabled) runCatching {
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build()
+            }
+        }
+    }
+    LaunchedEffect(player, active) {
+        if (!active) return@LaunchedEffect
+        while (true) {
+            if (player.isPlaying) position = player.currentPosition.coerceAtLeast(0)
+            delay(if (player.isPlaying) 50L else 250L)
+        }
+    }
+    val matched by remember(player) { derivedStateOf { track?.at(position - delayMs).orEmpty() } }
+    val fontScale = LocalDensity.current.fontScale
+    if (active) {
+        val line = when (style.anchor) { "Top" -> .10f; "Custom" -> style.fraction / 100f; else -> if (controlsAreVisible) .72f else .92f }
+        val cue = remember(matched, line, style.anchor) {
+            if (matched.isEmpty()) emptyList()
+            else listOf(Cue.Builder().setText(matched).setTextAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setPosition(.5f).setPositionAnchor(Cue.ANCHOR_TYPE_MIDDLE).setSize(.90f)
+                .setLine(line, Cue.LINE_TYPE_FRACTION)
+                .setLineAnchor(if (style.anchor == "Top") Cue.ANCHOR_TYPE_START else Cue.ANCHOR_TYPE_END).build())
+        }
+        AndroidView(
+            factory = { SubtitleView(it).apply { isClickable = false; isFocusable = false } },
+            update = {
+                it.setStyle(style.captionStyle())
+                it.setFractionalTextSize((.047f * fontScale * style.scale / 100f).coerceIn(.016f, .16f))
+                it.setCues(cue)
+            },
+            modifier = modifier.fillMaxSize().safeDrawingPadding(),
+        )
+    }
+
+    if (visible) AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Subtitle tools") },
+        text = {
+            Column(
+                Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("Local SRT, WebVTT, ASS and SSA. ASS/SSA uses Lumina styles; authored layout and animations aren’t retained. To use an embedded track, remove the external file and select a track in CC.", style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(enabled = pending == null, onClick = {
+                    picker.launch(arrayOf("*/*"))
+                }) { Text("Choose subtitle file") }
+                if (pending != null) Text("Reading subtitle…")
+                track?.let { Text(it.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                if (persistIssue) Text("This file provider did not allow Lumina to remember the subtitle.", style = MaterialTheme.typography.bodySmall)
+                loadIssue?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (track != null || candidate != null) TextButton(onClick = {
+                    track = null
+                    document = null
+                    candidate = null
+                    pending = null
+                    delayMs = 0
+                    delayInput = "0"
+                    persistIssue = false
+                    loadIssue = null
+                    itemKey?.let { key -> prefs.edit().remove("${key}_uri").remove("${key}_encoding").remove("${key}_delay").apply() }
+                }) { Text("Remove external subtitles") }
+
+                ProSubtitleOptions("Encoding", encoding, proSubtitleEncodings) { selected ->
+                    val chosen = candidate ?: document
+                    encoding = selected
+                    if (chosen != null) pending = ProSubtitleLoad(chosen, selected, delayMs)
+                }
+                Text("Sync offset · positive shows captions later")
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(enabled = active, onClick = { setDelay(delayMs - 50) }) { Text("−50 ms") }
+                    TextButton(enabled = active, onClick = { setDelay(delayMs + 50) }) { Text("+50 ms") }
+                    TextButton(enabled = active, onClick = { setDelay(0) }) { Text("Reset") }
+                }
+                Slider(
+                    value = delayMs.coerceIn(-10_000, 10_000).toFloat(),
+                    onValueChange = { setDelay((it / 50).roundToInt() * 50) },
+                    valueRange = -10_000f..10_000f, enabled = active,
+                )
+                val invalidOffset = delayInput.toIntOrNull()?.let { it !in -PRO_SUBTITLE_MAX_OFFSET..PRO_SUBTITLE_MAX_OFFSET } ?: true
+                OutlinedTextField(
+                    value = delayInput, onValueChange = { input ->
+                        if (input.length <= 6) delayInput = input.filter { it.isDigit() || it == '-' }
+                    }, enabled = active, singleLine = true,
+                    label = { Text("Exact offset in ms") },
+                    supportingText = { Text(if (invalidOffset) "Enter −60,000 to 60,000 ms" else "1 ms precision · −60,000 to 60,000") },
+                    isError = active && invalidOffset,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                TextButton(enabled = active && !invalidOffset && delayInput.toIntOrNull() != delayMs,
+                    onClick = { delayInput.toIntOrNull()?.let { setDelay(it) } }) { Text("Apply exact offset") }
+                if (active) Text(
+                    if (matched.isEmpty()) "Preview: no cue at this time" else "Preview: $matched",
+                    maxLines = 4, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
+                )
+
+                Text("Appearance", style = MaterialTheme.typography.titleSmall)
+                ProSubtitleOptions("Font", style.font, proSubtitleFonts) { applyStyle(style.copy(font = it)) }
+                ProSubtitleOptions("Text color", style.color, proSubtitleColors) { applyStyle(style.copy(color = it)) }
+                ProSubtitleOptions("Position", style.anchor, proSubtitleAnchors) { applyStyle(style.copy(anchor = it)) }
+                if (style.anchor == "Custom") {
+                    Text("Position ${style.fraction}% from top")
+                    Slider(value = style.fraction.toFloat(), onValueChange = { applyStyle(style.copy(fraction = it.roundToInt())) }, valueRange = 8f..85f)
+                }
+                Text("Size ${style.scale}%")
+                Slider(value = style.scale.toFloat(), onValueChange = {
+                    applyStyle(style.copy(scale = (it / 5).roundToInt() * 5))
+                }, valueRange = 50f..200f, steps = 29)
+                Text("Background ${style.background}%")
+                Slider(value = style.background.toFloat(), onValueChange = { applyStyle(style.copy(background = it.roundToInt())) }, valueRange = 0f..100f)
+                ProSubtitleSwitch("Bold", style.bold) { applyStyle(style.copy(bold = it)) }
+                ProSubtitleSwitch("Italic", style.italic) { applyStyle(style.copy(italic = it)) }
+                ProSubtitleSwitch("Outline", style.outline) { applyStyle(style.copy(outline = it, shadow = if (it) false else style.shadow)) }
+                ProSubtitleSwitch("Shadow", style.shadow) { applyStyle(style.copy(shadow = it, outline = if (it) false else style.outline)) }
+                TextButton(onClick = { applyStyle(ProSubtitleStyle()) }) { Text("Reset appearance") }
+            }
+        },
+        confirmButton = { Button(onClick = onDismiss) { Text("Done") } },
+    )
+}
+
+@Composable
+private fun ProSubtitleOptions(label: String, value: String, options: List<String>, onSelect: (String) -> Unit) {
+    var show by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { show = true }) { Text("$label: $value") }
+        DropdownMenu(expanded = show, onDismissRequest = { show = false }) {
+            options.forEach { option ->
+                DropdownMenuItem(text = { Text(option) }, onClick = { show = false; onSelect(option) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProSubtitleSwitch(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label)
+        Switch(checked = value, onCheckedChange = onChange)
+    }
+}
