@@ -21,7 +21,7 @@ internal enum class Mark {
     Play, Pause, File, Folder, Link, Settings, Search, Back, Expand, Collapse,
     Sound, Mute, Lock, Unlock, More, Rotate, Grid, List, ChevronRight, ChevronDown,
     SkipBack, SkipForward, SeekBack, SeekForward, Captions, Brightness, Equalizer,
-    Queue, Download, Check, Close, Plus, Heart, Clock, PictureInPicture, Sort, Reset
+    Queue, Download, Check, Close, Plus, Heart, Clock, PictureInPicture, Sort, Reset, Camera, Scissors, Info, Gesture, Headphones
 }
 
 /** Vector strokes in a 24-unit square; decorative because actionable icons have a labeled target. */
@@ -140,6 +140,11 @@ internal fun LuminaMark(mark: Mark, tint: Color, modifier: Modifier = Modifier.s
                 }
                 drawPath(heart, tint, style = outline)
             }
+            Mark.Camera -> { box(3,7,18,13); path(8,7, 9,4, 15,4, 16,7); circle(12,13,4) }
+            Mark.Scissors -> { circle(6,6,3); circle(6,18,3); path(8,8, 21,21); path(8,16, 21,3) }
+            Mark.Info -> { circle(12,12,9); dot(12,8); path(12,11, 12,16) }
+            Mark.Gesture -> { path(8,13, 8,6, 9,4, 11,4, 12,6, 12,12, 13,10, 15,10, 16,12, 18,11, 20,13, 20,16, 17,21, 11,21, 5,15, 5,13, 7,12, 9,14); }
+            Mark.Headphones -> { arc(3,3,18,18,180f,180f); box(3,11,4,8,2); box(17,11,4,8,2) }
             Mark.Clock -> { circle(12,12,8); path(12,7, 12,12, 16,14) }
             Mark.PictureInPicture -> { box(3,5,18,14); box(12,11,6,5,1) }
             Mark.Sort -> { path(4,6, 17,6); path(4,12, 13,12); path(4,18, 9,18); path(18,10, 18,19); path(15,16, 18,19, 21,16) }

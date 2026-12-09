@@ -4,6 +4,11 @@ import android.graphics.Bitmap
 import android.view.TextureView
 import android.view.WindowManager
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -34,12 +39,14 @@ internal class LuminaPopupHost {
     var openCount by mutableIntStateOf(0)
 }
 internal val LocalLuminaPopupHost = staticCompositionLocalOf<LuminaPopupHost?> { null }
+internal val LocalLuminaPopupImmersive = staticCompositionLocalOf { false }
 
 @Composable
 private fun PopupLifecycle() {
     val host = LocalLuminaPopupHost.current
     val style = LocalLuminaPopupStyle.current
     val view = LocalView.current
+    val immersive = LocalLuminaPopupImmersive.current
     DisposableEffect(host) {
         if (host != null) host.openCount++
         onDispose { if (host != null) host.openCount = (host.openCount - 1).coerceAtLeast(0) }
@@ -49,6 +56,12 @@ private fun PopupLifecycle() {
             val window = (view.parent as? DialogWindowProvider)?.window
             window?.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             window?.setDimAmount(style.dim / 100f)
+            if (immersive && window != null) {
+                WindowInsetsControllerCompat(window, window.decorView).apply {
+                    systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    hide(WindowInsetsCompat.Type.systemBars())
+                }
+            }
         }
     }
 }
@@ -101,7 +114,7 @@ internal fun LuminaPopupPanel(onDismissRequest: () -> Unit, content: @Composable
     val ink = if (style == null) colors.onSurface else popupInk(style)
     Dialog(onDismissRequest = onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         PopupLifecycle()
-        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
             Surface(Modifier.widthIn(max = 520.dp).fillMaxWidth(),
                 shape = RoundedCornerShape((style?.radius ?: 20).dp),
                 color = if (style == null) colors.surface else popupBackground(style).copy(alpha = style.opacity / 100f),
@@ -171,4 +184,24 @@ internal fun LuminaPopupBackdrop(texture: TextureView?, amount: Int, modifier: M
         }
     }
     frame?.let { Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = modifier) }
+}
+
+/** Icons are mandatory, so future playback menu actions cannot accidentally become text-only. */
+@Composable
+internal fun LuminaPlayerMenuItem(mark: Mark, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val ink = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else .38f)
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        LuminaMark(mark, ink, Modifier.size(20.dp))
+        Text(label, color = ink, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+internal fun LuminaPlayerMenuHeading(label: String) {
+    HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = .12f))
+    Text(label, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.labelMedium)
 }

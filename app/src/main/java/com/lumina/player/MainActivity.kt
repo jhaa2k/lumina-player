@@ -17,6 +17,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -797,7 +798,7 @@ private fun PlayerScreen(
     val originalOrientation = remember(activity) { activity?.requestedOrientation }
     var controls by remember { mutableStateOf(luminaControlOptions(preferences)) }
     val popupHost = remember { LuminaPopupHost() }
-    CompositionLocalProvider(LocalLuminaPopupStyle provides controls.popup, LocalLuminaPopupHost provides popupHost) {
+    CompositionLocalProvider(LocalLuminaPopupStyle provides controls.popup, LocalLuminaPopupHost provides popupHost, LocalLuminaPopupImmersive provides immersive) {
     val highContrast = controls.contrast
     val playerAccent = luminaAccent(if (controls.accent == 0) preferences.getInt("appearance_accent", 0) else controls.accent, dark = true)
     val saveAngle = !incognito && preferences.getBoolean("pro_remember_angle", true)
@@ -900,8 +901,9 @@ private fun PlayerScreen(
     }
     val toolsOpen = showPlayerMenu || showEq || showRotate || showProPlayback || showProSubtitle ||
         showQueue || showPictureSound || showGestureSettings || showCustomize || showAudioTracks || showGoTo || showVideoInfo
-    LaunchedEffect(controlsVisible, controlsPulse, activelyPlaying, scrubbing, controls, toolsOpen, pip) {
-        if (controls.hideSeconds > 0 && controlsVisible && !toolsOpen && !scrubbing && !pip && (activelyPlaying || !controls.paused)) {
+    val popupActive = toolsOpen || popupHost.openCount > 0
+    LaunchedEffect(controlsVisible, controlsPulse, activelyPlaying, scrubbing, controls, popupActive, pip) {
+        if (controls.hideSeconds > 0 && controlsVisible && !popupActive && !scrubbing && !pip && (activelyPlaying || !controls.paused)) {
             delay(controls.hideSeconds * 1000L)
             controlsVisible = false
             playerDebug(ctx, "Overlay auto-hidden")
@@ -1113,7 +1115,7 @@ private fun PlayerScreen(
         if (!pip && !locked && !incognito && !appLockEnabled && popupHost.openCount > 0 && controls.popup.blur > 0) {
             LuminaPopupBackdrop(nativeView?.videoSurfaceView as? android.view.TextureView, controls.popup.blur, Modifier.matchParentSize())
         }
-        if (!pip && !locked && !playbackFailed && controlsVisible) {
+        if (!pip && !locked && !playbackFailed && controlsVisible && !popupActive) {
             if (popupHost.openCount == 0 && !incognito && !appLockEnabled && controls.blur > 0 && !highContrast) {
                 LuminaVideoBackdrop(nativeView?.videoSurfaceView as? android.view.TextureView, controls.blur, controls.compact || shortPlayer, controls.skip, controls.radius, Modifier.matchParentSize())
             }
@@ -1134,7 +1136,7 @@ private fun PlayerScreen(
             )
         }
         val overlay = hud
-        if (overlay != null && !locked && !playbackFailed && !pip) {
+        if (overlay != null && !locked && !playbackFailed && !pip && !popupActive) {
             Surface(Modifier.align(Alignment.Center).padding(20.dp), shape = RoundedCornerShape(16.dp), color = Color(0xE61C211D), contentColor = Color.White) {
                 Column(Modifier.widthIn(min = 160.dp).padding(horizontal = 18.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(overlay.label, style = MaterialTheme.typography.titleSmall)
@@ -1144,7 +1146,7 @@ private fun PlayerScreen(
                 }
             }
         }
-        AnimatedVisibility(visible = !pip && !locked && (controlsVisible || playbackFailed || showPlayerMenu), enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(visible = !pip && !locked && !popupActive && (controlsVisible || playbackFailed), enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = if (highContrast) 0.98f else controls.opacity / 100f), Color.Transparent)))) {
                 Row(Modifier.fillMaxWidth().safeDrawingPadding().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     ActionMark(Mark.Back, "Back to library", Color.White, onBack)
@@ -1158,97 +1160,12 @@ private fun PlayerScreen(
                     if (!narrowToolbar) ActionMark(if (immersive) Mark.Collapse else Mark.Expand, if (immersive) "Exit fullscreen" else "Fullscreen", Color.White) { immersive = !immersive }
                     Box {
                         ActionMark(Mark.Settings, "Playback options", Color.White) { showOverlay(); showPlayerMenu = true }
-                        if (showPlayerMenu) LuminaPopupPanel(onDismissRequest = { showPlayerMenu = false }) {
-                            Column(Modifier.fillMaxWidth().heightIn(max = if (landscape) 250.dp else 520.dp).verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
-                            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Playback options", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                                ActionMark(Mark.Close, "Close options", MaterialTheme.colorScheme.onSurface) { showPlayerMenu = false }
-                            }
-                            DropdownMenuItem(text = { Text("Customize controls") }, leadingIcon = {
-                                LuminaMark(Mark.Settings, MaterialTheme.colorScheme.primary)
-                            }, onClick = { showPlayerMenu = false; showCustomize = true })
-                            if (config.screenWidthDp < 480 || narrowToolbar) listOf(controls.quick, controls.quick2).distinct().filter { it in luminaQuickOptions && it != "Off" }.forEach { label ->
-                                DropdownMenuItem(text = { Text("Quick: $label") }, onClick = { showPlayerMenu = false; openQuick(label) })
-                            }
-                            DropdownMenuItem(text = { Text("Go to time") }, leadingIcon = { LuminaMark(Mark.Clock, MaterialTheme.colorScheme.onSurfaceVariant) }, onClick = { showPlayerMenu = false; showGoTo = true })
-                            DropdownMenuItem(text = { Text("Video information") }, leadingIcon = { LuminaMark(Mark.File, MaterialTheme.colorScheme.onSurfaceVariant) }, onClick = { showPlayerMenu = false; showVideoInfo = true })
-                            if (narrowToolbar) {
-                                DropdownMenuItem(text = { Text("Rotate video or screen") }, leadingIcon = {
-                                    LuminaMark(Mark.Rotate, MaterialTheme.colorScheme.onSurfaceVariant)
-                                }, onClick = { showPlayerMenu = false; showRotate = true })
-                                DropdownMenuItem(text = { Text(if (immersive) "Exit fullscreen" else "Fullscreen") }, leadingIcon = {
-                                    LuminaMark(if (immersive) Mark.Collapse else Mark.Expand, MaterialTheme.colorScheme.onSurfaceVariant)
-                                }, onClick = { showPlayerMenu = false; immersive = !immersive })
-                            }
-                            Text("VIDEO FRAMING", modifier = Modifier.padding(start = 16.dp, top = 10.dp, bottom = 4.dp),
-                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            ProFrameMode.values().forEach { mode ->
-                                DropdownMenuItem(text = { Text(mode.label) }, leadingIcon = {
-                                    if (fit == mode.name) LuminaMark(Mark.Check, MaterialTheme.colorScheme.primary)
-                                    else LuminaMark(Mark.Expand, MaterialTheme.colorScheme.onSurfaceVariant)
-                                }, onClick = {
-                                    fit = mode.name
-                                    videoZoom = 1f
-                                    preferences.edit().putString("player_fit", fit).apply()
-                                    showPlayerMenu = false
-                                    feedback(mode.label)
-                                    playerDebug(ctx, "Video size ${mode.name}")
-                                })
-                            }
-                            HorizontalDivider()
-                            DropdownMenuItem(text = { Text("Playback tools") }, leadingIcon = {
-                                LuminaMark(Mark.Play, MaterialTheme.colorScheme.onSurfaceVariant)
-                            }, onClick = { showPlayerMenu = false; showProPlayback = true })
-                            DropdownMenuItem(text = { Text("Subtitle tools") }, leadingIcon = {
-                                LuminaMark(Mark.Captions, MaterialTheme.colorScheme.onSurfaceVariant)
-                            }, onClick = { showPlayerMenu = false; showProSubtitle = true })
-                            DropdownMenuItem(text = { Text("Audio tracks") }, leadingIcon = {
-                                LuminaMark(Mark.Sound, MaterialTheme.colorScheme.onSurfaceVariant)
-                            }, onClick = { showPlayerMenu = false; showAudioTracks = true })
-                            DropdownMenuItem(text = { Text("Brightness and volume") }, leadingIcon = {
-                                LuminaMark(Mark.Brightness, MaterialTheme.colorScheme.onSurfaceVariant)
-                            }, onClick = { showPlayerMenu = false; showPictureSound = true })
-                            if (!incognito) DropdownMenuItem(text = { Text("Save frame as PNG") }, onClick = { showPlayerMenu = false; exports.saveFrame() })
-                            if (!incognito && uri.scheme in setOf("content", "file")) DropdownMenuItem(text = { Text("Export MP4 clip") }, onClick = { showPlayerMenu = false; exports.openClip() })
-                            if (queue.isNotEmpty()) {
-                                DropdownMenuItem(text = { Text("Playlist queue") }, leadingIcon = {
-                                LuminaMark(Mark.Queue, MaterialTheme.colorScheme.onSurfaceVariant)
-                            }, onClick = { showPlayerMenu = false; showQueue = true })
-                                DropdownMenuItem(text = { Text("Previous video") }, leadingIcon = { LuminaMark(Mark.SkipBack, MaterialTheme.colorScheme.onSurface) }, enabled = queueIndex > 0, onClick = { showPlayerMenu = false; onQueueJump(queueIndex - 1) })
-                                DropdownMenuItem(text = { Text("Next video") }, leadingIcon = { LuminaMark(Mark.SkipForward, MaterialTheme.colorScheme.onSurface) }, enabled = queueIndex + 1 < queue.size, onClick = { showPlayerMenu = false; onQueueJump(queueIndex + 1) })
-                            }
-                            if (onFavorite != null) DropdownMenuItem(text = { Text("Toggle favorite") }, onClick = {
-                                showPlayerMenu = false
-                                playerScope.launch {
-                                    runCatching { onFavorite() }.onSuccess { feedback(if (it) "Added to favorites" else "Removed from favorites") }
-                                        .onFailure { feedback("Could not save favorite") }
-                                }
-                            })
-                            if (!appLockEnabled && ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
-                                DropdownMenuItem(text = { Text("Picture-in-picture") }, onClick = { showPlayerMenu = false; enterPip() })
-                            }
-                            DropdownMenuItem(text = { Text("Equalizer") }, leadingIcon = {
-                                LuminaMark(Mark.Equalizer, MaterialTheme.colorScheme.onSurfaceVariant)
-                            }, onClick = { showPlayerMenu = false; showEq = true })
-                            DropdownMenuItem(text = { Text("Gesture settings") }, leadingIcon = {
-                                LuminaMark(Mark.Settings, MaterialTheme.colorScheme.onSurfaceVariant)
-                            }, onClick = { showPlayerMenu = false; showGestureSettings = true })
-                            if (!appLockEnabled && !incognito) {
-                                DropdownMenuItem(text = { Text("Play audio in background") }, leadingIcon = {
-                                LuminaMark(Mark.Sound, MaterialTheme.colorScheme.onSurfaceVariant)
-                            }, onClick = {
-                                    showPlayerMenu = false
-                                    if (backgroundAudio.startFrom(player, title, privateItem = false)) onBack()
-                                    else feedback("Background audio is unavailable for this stream")
-                                })
-                            }
-                            }
-                        }
+
                     }
                 }
             }
         }
-        if (!pip && !locked && !controlsVisible && (!gestureSettings.master || !gestureSettings.singleTap)) {
+        if (!pip && !locked && !popupActive && !controlsVisible && (!gestureSettings.master || !gestureSettings.singleTap)) {
             Surface(Modifier.align(Alignment.TopEnd).safeDrawingPadding(), color = Color(0xB51B1D22),
                 shape = RoundedCornerShape(24.dp)) {
                 ActionMark(Mark.More, "Show controls", Color.White, ::showOverlay)
@@ -1276,11 +1193,75 @@ private fun PlayerScreen(
         }
         CompositionLocalProvider(LocalLuminaRuler provides controls.ticks) {
             ProSubtitleControls(player, showProSubtitle, { showProSubtitle = false }, Modifier.matchParentSize(),
-                mediaUri = uri, controlsAreVisible = controlsVisible, rememberTrack = !incognito, embeddedView = nativeView?.subtitleView)
+                mediaUri = uri, controlsAreVisible = controlsVisible && !popupActive, rememberTrack = !incognito, embeddedView = nativeView?.subtitleView)
         }
     }
     CompositionLocalProvider(LocalLuminaRuler provides controls.ticks) {
         ProPlaybackControls(player, showProPlayback) { showProPlayback = false }
+    }
+    if (showPlayerMenu && !pip && !locked) LuminaPopupPanel(onDismissRequest = { showPlayerMenu = false; showOverlay() }) {
+        Column(Modifier.fillMaxWidth().heightIn(max = if (landscape) 360.dp else 560.dp)) {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                LuminaMark(Mark.Settings, MaterialTheme.colorScheme.onSurface)
+                Spacer(Modifier.width(10.dp))
+                Text("Playback options", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                ActionMark(Mark.Close, "Close options", MaterialTheme.colorScheme.onSurface) { showPlayerMenu = false; showOverlay() }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = .15f))
+            Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
+                fun closeMenu() { showPlayerMenu = false; showOverlay() }
+                LuminaPlayerMenuItem(Mark.Settings, "Customize controls") { closeMenu(); showCustomize = true }
+                if (config.screenWidthDp < 480 || narrowToolbar) listOf(controls.quick, controls.quick2).distinct().filter { it in luminaQuickOptions && it != "Off" }.forEach { label ->
+                    val icon = when (label) { "Captions" -> Mark.Captions; "Equalizer" -> Mark.Equalizer; "Audio" -> Mark.Sound; "Picture" -> Mark.Brightness; "Go to time" -> Mark.Clock; "Video info" -> Mark.Info; else -> Mark.Play }
+                    LuminaPlayerMenuItem(icon, "Quick: $label") { closeMenu(); openQuick(label) }
+                }
+                LuminaPlayerMenuHeading("Playback")
+                LuminaPlayerMenuItem(Mark.Play, "Playback tools") { closeMenu(); showProPlayback = true }
+                LuminaPlayerMenuItem(Mark.Captions, "Subtitle tools") { closeMenu(); showProSubtitle = true }
+                LuminaPlayerMenuItem(Mark.Sound, "Audio tracks") { closeMenu(); showAudioTracks = true }
+                LuminaPlayerMenuItem(Mark.Equalizer, "Equalizer") { closeMenu(); showEq = true }
+                LuminaPlayerMenuItem(Mark.Clock, "Go to time") { closeMenu(); showGoTo = true }
+                LuminaPlayerMenuItem(Mark.Gesture, "Gesture settings") { closeMenu(); showGestureSettings = true }
+                LuminaPlayerMenuHeading("Display")
+                LuminaPlayerMenuItem(Mark.Brightness, "Brightness and volume") { closeMenu(); showPictureSound = true }
+                LuminaPlayerMenuItem(Mark.Rotate, "Rotate video or screen") { closeMenu(); showRotate = true }
+                LuminaPlayerMenuItem(if (immersive) Mark.Collapse else Mark.Expand, if (immersive) "Exit fullscreen" else "Fullscreen") { closeMenu(); immersive = !immersive }
+                Text("Video framing", Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ProFrameMode.values().forEach { mode ->
+                        FilterChip(selected = fit == mode.name, onClick = {
+                            fit = mode.name; videoZoom = 1f; zoomX = .5f; zoomY = .5f
+                            preferences.edit().putString("player_fit", fit).apply()
+                            closeMenu(); feedback(mode.label); playerDebug(ctx, "Video size ${mode.name}")
+                        }, label = { Text(mode.label, maxLines = 1) }, leadingIcon = if (fit == mode.name) ({ LuminaMark(Mark.Check, MaterialTheme.colorScheme.onSurface, Modifier.size(16.dp)) }) else null)
+                    }
+                }
+                LuminaPlayerMenuHeading("Video & library")
+                LuminaPlayerMenuItem(Mark.Info, "Video information") { closeMenu(); showVideoInfo = true }
+                if (!incognito) LuminaPlayerMenuItem(Mark.Camera, "Save frame as PNG") { closeMenu(); exports.saveFrame() }
+                if (!incognito && uri.scheme in setOf("content", "file")) LuminaPlayerMenuItem(Mark.Scissors, "Export MP4 clip") { closeMenu(); exports.openClip() }
+                if (queue.isNotEmpty()) {
+                    LuminaPlayerMenuItem(Mark.Queue, "Playlist queue") { closeMenu(); showQueue = true }
+                    LuminaPlayerMenuItem(Mark.SkipBack, "Previous video", enabled = queueIndex > 0) { closeMenu(); onQueueJump(queueIndex - 1) }
+                    LuminaPlayerMenuItem(Mark.SkipForward, "Next video", enabled = queueIndex + 1 < queue.size) { closeMenu(); onQueueJump(queueIndex + 1) }
+                }
+                if (onFavorite != null) LuminaPlayerMenuItem(Mark.Heart, "Toggle favorite") {
+                    closeMenu()
+                    playerScope.launch {
+                        runCatching { onFavorite() }.onSuccess { feedback(if (it) "Added to favorites" else "Removed from favorites") }
+                            .onFailure { feedback("Could not save favorite") }
+                    }
+                }
+                if (!appLockEnabled && ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+                    LuminaPlayerMenuItem(Mark.PictureInPicture, "Picture-in-picture") { closeMenu(); enterPip() }
+                }
+                if (!appLockEnabled && !incognito) LuminaPlayerMenuItem(Mark.Headphones, "Play audio in background") {
+                    closeMenu()
+                    if (backgroundAudio.startFrom(player, title, privateItem = false)) onBack()
+                    else feedback("Background audio is unavailable for this stream")
+                }
+            }
+        }
     }
     if (showAudioTracks && !pip) LuminaAudioTracks(player) { showAudioTracks = false }
     if (showGoTo && !pip) LuminaGoToDialog(player, { showGoTo = false }) { seekTo(it); showGoTo = false }
