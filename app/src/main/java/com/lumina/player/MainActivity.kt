@@ -768,7 +768,10 @@ private fun PlayerScreen(
     val activity = playerActivity(ctx)
     val window = activity?.window
     val preferences = remember { ctx.getSharedPreferences("lumina", 0) }
-    val landscape = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    val config = LocalConfiguration.current
+    val landscape = config.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    val narrowToolbar = config.screenWidthDp < 370 || config.fontScale > 1.25f
+    val shortPlayer = config.screenHeightDp < 250
     var immersive by remember(landscape) { mutableStateOf(landscape) }
     var fit by rememberSaveable { mutableStateOf(preferences.getString("player_fit", "Fit") ?: "Fit") }
     var gestureSettings by remember { mutableStateOf(readProGestureSettings(ctx)) }
@@ -1104,7 +1107,7 @@ private fun PlayerScreen(
                 player = player, skipSeconds = gestureSettings.skipSeconds, showTicks = controls.ticks,
                 modifier = Modifier.matchParentSize(),
                 accent = playerAccent, highContrast = highContrast,
-                compact = controls.compact, showTime = controls.time, showBuffered = controls.buffered,
+                compact = controls.compact || shortPlayer, showTime = controls.time, showBuffered = controls.buffered,
                 onInteraction = ::showOverlay, onScrubbingChanged = { scrubbing = it },
             )
         }
@@ -1124,9 +1127,9 @@ private fun PlayerScreen(
                 Row(Modifier.fillMaxWidth().safeDrawingPadding().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     ActionMark(Mark.Back, "Back to library", Color.White, onBack)
                     Text(title, modifier = Modifier.weight(1f).padding(horizontal = 3.dp), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-                    ActionMark(Mark.Rotate, "Rotate video or screen", Color.White) { showRotate = true }
+                    if (!narrowToolbar) ActionMark(Mark.Rotate, "Rotate video or screen", Color.White) { showRotate = true }
                     ActionMark(Mark.Lock, "Lock controls", Color.White) { setTouchLock(true) }
-                    ActionMark(if (immersive) Mark.Collapse else Mark.Expand, if (immersive) "Exit fullscreen" else "Fullscreen", Color.White) { immersive = !immersive }
+                    if (!narrowToolbar) ActionMark(if (immersive) Mark.Collapse else Mark.Expand, if (immersive) "Exit fullscreen" else "Fullscreen", Color.White) { immersive = !immersive }
                     Box {
                         ActionMark(Mark.Settings, "Playback options", Color.White) { showOverlay(); showPlayerMenu = true }
                         DropdownMenu(expanded = showPlayerMenu, onDismissRequest = { showPlayerMenu = false },
@@ -1134,6 +1137,14 @@ private fun PlayerScreen(
                             DropdownMenuItem(text = { Text("Customize controls") }, leadingIcon = {
                                 LuminaMark(Mark.Settings, MaterialTheme.colorScheme.primary)
                             }, onClick = { showPlayerMenu = false; showCustomize = true })
+                            if (narrowToolbar) {
+                                DropdownMenuItem(text = { Text("Rotate video or screen") }, leadingIcon = {
+                                    LuminaMark(Mark.Rotate, MaterialTheme.colorScheme.onSurfaceVariant)
+                                }, onClick = { showPlayerMenu = false; showRotate = true })
+                                DropdownMenuItem(text = { Text(if (immersive) "Exit fullscreen" else "Fullscreen") }, leadingIcon = {
+                                    LuminaMark(if (immersive) Mark.Collapse else Mark.Expand, MaterialTheme.colorScheme.onSurfaceVariant)
+                                }, onClick = { showPlayerMenu = false; immersive = !immersive })
+                            }
                             Text("VIDEO FRAMING", modifier = Modifier.padding(start = 16.dp, top = 10.dp, bottom = 4.dp),
                                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             ProFrameMode.values().forEach { mode ->
