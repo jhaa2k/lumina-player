@@ -642,6 +642,92 @@ private fun ProLibraryDefaults(preferences: android.content.SharedPreferences, o
     }, confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } })
 }
 
+/**
+ * Watch touches before dispatching them to Media3. Drags in the video body take
+ * over only after touch slop, so taps on native controls still work normally.
+ */
+class GesturePlayerView @JvmOverloads constructor(
+    context: Context, attrs: android.util.AttributeSet? = null,
+) : PlayerView(context, attrs) {
+    var canGesture: () -> Boolean = { false }
+    var controllerVisible: () -> Boolean = { true }
+    var drag: (Float, Float, Float, Float, Int, Int) -> Unit = { _, _, _, _, _, _ -> }
+    var finish: (Boolean) -> Unit = {}
+    var doubleTap: (Float, Int) -> Unit = { _, _ -> }
+
+    private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+    private var downX = 0f
+    private var downY = 0f
+    private var eligible = false
+    private var trackingTaps = false
+    private var dragging = false
+    private val tapDetector = android.view.GestureDetector(context, object : android.view.GestureDetector.SimpleOnGestureListener() {
+        override fun onDown(e: android.view.MotionEvent): Boolean = true
+        override fun onSingleTapConfirmed(e: android.view.MotionEvent): Boolean {
+            if (canGesture()) showController()
+            return true
+        }
+        override fun onDoubleTap(e: android.view.MotionEvent): Boolean {
+            if (canGesture()) doubleTap(e.x, width)
+            return true
+        }
+    })
+
+    fun routeTouch(event: android.view.MotionEvent, forward: (android.view.MotionEvent) -> Boolean): Boolean {
+        val origin = IntArray(2)
+        getLocationOnScreen(origin)
+        val x = event.rawX - origin[0]
+        val y = event.rawY - origin[1]
+        when (event.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                downX = x; downY = y
+                eligible = canGesture() && width > 0 && downX in 0f..width.toFloat() && downY > height * .14f && downY < height * .78f
+                playerDebug(context, "Video touch ${downX.toInt()},${downY.toInt()} in ${width}x${height}; gestures=$eligible")
+                trackingTaps = eligible && !controllerVisible()
+                dragging = false
+                if (trackingTaps) return tapDetector.onTouchEvent(event)
+                val handled = forward(event)
+                return eligible || handled
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                val dx = x - downX
+                val dy = y - downY
+                if (eligible && !dragging && maxOf(kotlin.math.abs(dx), kotlin.math.abs(dy)) > slop) {
+                    val cancel = android.view.MotionEvent.obtain(event)
+                    cancel.action = android.view.MotionEvent.ACTION_CANCEL
+                    if (trackingTaps) tapDetector.onTouchEvent(cancel) else forward(cancel)
+                    cancel.recycle()
+                    dragging = true
+                }
+                if (dragging) {
+                    drag(downX, downY, dx, dy, width, height)
+                    return true
+                }
+            }
+            android.view.MotionEvent.ACTION_POINTER_DOWN -> {
+                if (dragging) { finish(false); dragging = false }
+                eligible = false
+                if (trackingTaps) {
+                    val cancel = android.view.MotionEvent.obtain(event)
+                    cancel.action = android.view.MotionEvent.ACTION_CANCEL
+                    tapDetector.onTouchEvent(cancel)
+                    cancel.recycle()
+                }
+            }
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                if (dragging) {
+                    finish(event.actionMasked == android.view.MotionEvent.ACTION_UP)
+                    dragging = false
+                    eligible = false
+                    trackingTaps = false
+                    return true
+                }
+            }
+        }
+        return if (trackingTaps) tapDetector.onTouchEvent(event) else forward(event)
+    }
+}
+
 private enum class SwipeAxis { Seek, Brightness, Volume }
 private data class PlaybackHud(val label: String, val value: Float? = null)
 
@@ -951,11 +1037,11 @@ private fun PlayerScreen(
                         ActionMark(Mark.More, "Playback options", Color.White) { showPlayerMenu = true }
                         DropdownMenu(expanded = showPlayerMenu, onDismissRequest = { showPlayerMenu = false }) {
                             ProFrameMode.values().forEach { mode ->
-                                DropdownMenuItem(text = { Text((if (fit == mode.name) "✓  " else "") + mode.title) }, onClick = {
+                                DropdownMenuItem(text = { Text((if (fit == mode.name) "✓  " else "") + mode.label) }, onClick = {
                                     fit = mode.name
                                     preferences.edit().putString("player_fit", fit).apply()
                                     showPlayerMenu = false
-                                    feedback(mode.title)
+                                    feedback(mode.label)
                                     playerDebug(ctx, "Video size ${mode.name}")
                                 })
                             }
