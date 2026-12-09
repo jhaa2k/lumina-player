@@ -1,11 +1,22 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 mkdir -p dist/screenshots
 fixture=$(mktemp -d)
 ffmpeg -nostdin -loglevel error -f lavfi -i testsrc2=size=480x270:rate=24 -f lavfi -i sine=frequency=440:sample_rate=44100 -t 120 -preset ultrafast -c:a aac -b:a 32k -c:v libx264 -pix_fmt yuv420p -movflags +faststart "$fixture/fixture.mp4"
 python3 -m http.server 8765 --bind 127.0.0.1 --directory "$fixture" > "$fixture/http.log" 2>&1 &
 server=$!
 trap 'kill "$server" 2>/dev/null || true; rm -rf "$fixture"; adb reverse --remove tcp:8765 >/dev/null 2>&1 || true' EXIT
+report_failure() {
+  local exit_code=$1 line=$2
+  set +e
+  echo "QA failed at script line $line (exit $exit_code)"
+  adb shell uiautomator dump /sdcard/lumina-window.xml >/dev/null 2>&1
+  adb exec-out cat /sdcard/lumina-window.xml | sed 's/></>\n</g' | tail -45
+  adb shell run-as com.lumina.player find files -name meta.json -print
+  adb logcat -d -s LuminaPlayback:D WM-WorkerWrapper:D WM-SystemJobService:D '*:S' | tail -75
+  cat "$fixture/http.log"
+}
+trap 'report_failure "$?" "$LINENO"' ERR
 curl --fail --retry 5 --retry-connrefused --silent --output /dev/null http://127.0.0.1:8765/fixture.mp4
 adb reverse tcp:8765 tcp:8765
 adb install -r dist/lumina-player-debug.apk
@@ -49,6 +60,36 @@ find_label() {
   return 1
 }
 
+tap_download_checkbox() {
+  find_label "$1" >/dev/null
+  local coordinates x y density
+  density=$(adb shell wm density | grep -oE '[0-9]+' | tail -1)
+  coordinates=$(python3 - "$1" "$fixture/window.xml" "$density" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+label, xml, density = sys.argv[1:]
+root = ET.parse(xml)
+for node in root.iter('node'):
+    if node.get('text') != label:
+        continue
+    x1, y1, x2, y2 = map(int, re.findall(r'\d+', node.get('bounds', '')))
+    cy = (y1+y2)//2
+    for box in root.iter('node'):
+        if box.get('checkable') != 'true':
+            continue
+        l,t,r,b = map(int, re.findall(r'\d+', box.get('bounds', '')))
+        if t <= cy <= b and l <= x1 <= r+3:
+            print((l+r)//2, (t+b)//2)
+            break
+    else:
+        print(x1 - round(24*int(density)/160), cy)
+    break
+else:
+    raise SystemExit(1)
+PY
+)
+  read -r x y <<< "$coordinates"
+  adb shell input tap "$x" "$y"
+}
 tap_label() {
   local x y coordinates
   coordinates=$(find_label "$1")
@@ -124,18 +165,23 @@ tap_label 'Downloads'
 tap_label 'Direct MP4 URL'
 adb shell input text 'http://127.0.0.1:8765/fixture.mp4'
 adb shell input keyevent 4
-tap_label 'Wi-Fi or unmetered network only'
-tap_label 'Allow this unencrypted HTTP link'
+tap_download_checkbox 'Wi-Fi or unmetered network only'
+tap_download_checkbox 'Allow this unencrypted HTTP link'
 tap_label 'Queue download'
-# Wait for actual completed item and keep affordance in view.
-for _ in {1..8}; do
-  scroll_menu
+find_label 'Download queued.'
+echo 'Download entry queued with cleartext permission'
+# Scroll inside the dialog rather than using the popup's right-edge coordinates.
+for _ in {1..10}; do
+  adb shell input swipe 540 1480 540 1090 350
   if adb shell uiautomator dump /sdcard/lumina-window.xml >/dev/null 2>&1 &&
      adb exec-out cat /sdcard/lumina-window.xml > "$fixture/window.xml" &&
      node_center 'Play offline' > "$fixture/offline-coords.txt" 2>/dev/null; then break; fi
   sleep 2
 done
-test -s "$fixture/offline-coords.txt"
+if [[ ! -s "$fixture/offline-coords.txt" ]]; then
+  echo "Download was queued but never exposed Play offline" >&2
+  false
+fi
 read -r offline_x offline_y < "$fixture/offline-coords.txt"
 adb reverse --remove tcp:8765
 kill "$server" 2>/dev/null || true
