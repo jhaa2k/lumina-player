@@ -341,7 +341,7 @@ fun ProSubtitleControls(
                     TextButton(enabled = active, onClick = { setDelay(delayMs + 50) }) { Text("+50 ms") }
                     TextButton(enabled = active, onClick = { setDelay(0) }) { Text("Reset") }
                 }
-                Slider(
+                LuminaRulerSlider(
                     value = delayMs.coerceIn(-10_000, 10_000).toFloat(),
                     onValueChange = { setDelay((it / 50).roundToInt() * 50) },
                     valueRange = -10_000f..10_000f, enabled = active,
@@ -370,14 +370,14 @@ fun ProSubtitleControls(
                 ProSubtitleOptions("Position", style.anchor, proSubtitleAnchors) { applyStyle(style.copy(anchor = it)) }
                 if (style.anchor == "Custom") {
                     Text("Position ${style.fraction}% from top")
-                    Slider(value = style.fraction.toFloat(), onValueChange = { applyStyle(style.copy(fraction = it.roundToInt())) }, valueRange = 8f..85f)
+                    LuminaRulerSlider(value = style.fraction.toFloat(), onValueChange = { applyStyle(style.copy(fraction = it.roundToInt())) }, valueRange = 8f..85f)
                 }
                 Text("Size ${style.scale}%")
-                Slider(value = style.scale.toFloat(), onValueChange = {
+                LuminaRulerSlider(value = style.scale.toFloat(), onValueChange = {
                     applyStyle(style.copy(scale = (it / 5).roundToInt() * 5))
                 }, valueRange = 50f..200f, steps = 29)
                 Text("Background ${style.background}%")
-                Slider(value = style.background.toFloat(), onValueChange = { applyStyle(style.copy(background = it.roundToInt())) }, valueRange = 0f..100f)
+                LuminaRulerSlider(value = style.background.toFloat(), onValueChange = { applyStyle(style.copy(background = it.roundToInt())) }, valueRange = 0f..100f)
                 ProSubtitleSwitch("Bold", style.bold) { applyStyle(style.copy(bold = it)) }
                 ProSubtitleSwitch("Italic", style.italic) { applyStyle(style.copy(italic = it)) }
                 ProSubtitleSwitch("Outline", style.outline) { applyStyle(style.copy(outline = it, shadow = if (it) false else style.shadow)) }

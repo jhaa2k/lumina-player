@@ -201,7 +201,7 @@ class ProMediaSessionService : MediaSessionService() {
 
     internal fun playAudio(request: ProAudioRequest): Boolean {
         // Called by the visible UI and never by a receiver or automatic launch.
-        if (!::engine.isInitialized || request.mediaItem.localConfiguration == null) return false
+        if (!::engine.isInitialized || request.mediaItem.localConfiguration?.uri?.let(::isLuminaLocalMedia) != true) return false
         cancelSleep()
         engine.pause()
         current = request
@@ -360,7 +360,7 @@ internal class ProBackgroundAudio {
         val target = service ?: return false
         val media = player.currentMediaItem ?: return false
         val uri = media.localConfiguration?.uri ?: return false
-        if (privateItem || uri.scheme !in listOf("content", "file", "http", "https") ||
+        if (privateItem || !isLuminaLocalMedia(uri) ||
             !player.currentTracks.isTypeSupported(C.TRACK_TYPE_AUDIO)
         ) return false
         val safeTitle = title.trim().take(120).ifBlank { "Lumina audio" }

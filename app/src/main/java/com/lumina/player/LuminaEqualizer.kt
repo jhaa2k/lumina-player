@@ -205,7 +205,7 @@ internal fun LuminaEqualizerSheet(session: LuminaEqSession? = null, onClose: () 
                     Text(label, style = MaterialTheme.typography.labelLarge)
                     Text("${if (level > 0) "+" else ""}$level dB", style = MaterialTheme.typography.labelLarge)
                 }
-                Slider(
+                LuminaRulerSlider(
                     value = level.toFloat(),
                     onValueChange = { f ->
                         profile = profile.copy(
@@ -231,4 +231,3 @@ internal fun LuminaEqualizerSheet(session: LuminaEqSession? = null, onClose: () 
         }
     }
 }
-

@@ -237,7 +237,7 @@ internal fun ProPlaybackControls(player: ExoPlayer, visible: Boolean, onDismiss:
                         FilterChip(selected = speed == value, onClick = { applySpeed(value) }, enabled = canSetSpeed, label = { Text(value.toString().trimEnd('0').trimEnd('.') + "×") })
                     }
                 }
-                Slider(
+                LuminaRulerSlider(
                     value = scrubbed.coerceIn(.25f, 4f),
                     onValueChange = { sliderSpeed = (it * 20f).roundToInt() / 20f },
                     onValueChangeFinished = {

@@ -46,14 +46,15 @@ internal fun LuminaSettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Make Lumina yours", style = MaterialTheme.typography.headlineMedium)
                 Text("Changes apply as you make them. Playback defaults apply the next time you open a video.", color = colors.onSurfaceVariant)
-                key(generation) {
+                @Suppress("UNUSED_VARIABLE") val refreshToken = generation
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     LuminaSettingCard("Appearance", Mark.Settings) {
                         LuminaChoices("Theme", listOf("System", "Light", "Dark"), mode, setMode)
                         val accents = listOf("Meadow", "Violet", "Ocean", "Amber")
                         LuminaChoices("Accent", accents, prefs.getInt("appearance_accent", 0)) { number("appearance_accent", it) }
                     }
                     LuminaSettingCard("Player", Mark.Play) {
-                        val rotations = listOf(ProScreenMode.Auto, ProScreenMode.Portrait, ProScreenMode.LandscapeLeft, ProScreenMode.LandscapeRight)
+                        val rotations = listOf(ProScreenMode.Auto, ProScreenMode.Device, ProScreenMode.Portrait, ProScreenMode.LandscapeLeft, ProScreenMode.LandscapeRight)
                         LuminaChoices("Screen rotation default", rotations.map { it.label },
                             rotations.indexOfFirst { it.name == prefs.getString("screen_default", "Auto") }.coerceAtLeast(0)) {
                             string("screen_default", rotations[it].name)
@@ -63,10 +64,10 @@ internal fun LuminaSettingsScreen(
                             frames.indexOfFirst { it.name == prefs.getString("player_fit", "Fit") }.coerceAtLeast(0)) {
                             string("player_fit", frames[it].name)
                         }
-                        val seconds = listOf(2, 3, 5, 8)
-                        LuminaChoices("Hide controls after", seconds.map { "$it s" },
-                            seconds.indexOf(prefs.getInt("overlay_seconds", 3)).takeIf { it >= 0 } ?: 1) { number("overlay_seconds", seconds[it]) }
-                        LuminaToggle("High contrast player controls", prefs.getBoolean("overlay_contrast", false)) { flag("overlay_contrast", it) }
+                        LuminaOverlaySettings(luminaControlOptions(prefs)) {
+                            prefs.saveLuminaControls(it)
+                            refresh()
+                        }
                         val modes = listOf("Last", "Start", "Ask")
                         LuminaChoices("Resume", listOf("Last position", "Start over", "Ask"),
                             modes.indexOf(prefs.getString("pro_resume_mode", "Last")).coerceAtLeast(0)) { string("pro_resume_mode", modes[it]) }
@@ -91,9 +92,8 @@ internal fun LuminaSettingsScreen(
                         LuminaSettingAction("Manage folders", onClick = onFolders)
                         if (canScan) LuminaSettingAction("Rescan device videos", onClick = onScan)
                     }
-                    LuminaSettingCard("Captions & streaming", Mark.Captions) {
+                    LuminaSettingCard("Captions", Mark.Captions) {
                         LuminaSettingAction("Subtitle appearance") { page = "captions" }
-                        LuminaSettingAction("Stream buffer & retry") { page = "network" }
                     }
                     LuminaSettingCard("Privacy & data", Mark.Lock) {
                         LuminaToggle("Incognito", incognito) { onIncognito() }
@@ -110,7 +110,6 @@ internal fun LuminaSettingsScreen(
         "gestures" -> ProGestureSettingsDialog(onDismiss = { page = "" }, onApplied = {}, queueAvailable = true)
         "equalizer" -> LuminaEqualizerSheet { page = "" }
         "backup" -> ProSettingsDialog(onDismiss = { page = "" }, onApplied = ::refresh)
-        "network" -> LuminaNetworkPreferences { page = "" }
         "captions" -> LuminaCaptionPreferences { page = "" }
     }
 }
@@ -161,24 +160,6 @@ private fun LuminaSettingAction(label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun LuminaNetworkPreferences(onClose: () -> Unit) {
-    val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("lumina_network_v1", 0)
-    val buffers = listOf("AUTO", "LOW", "MEDIUM", "HIGH")
-    var selected by remember { mutableIntStateOf(buffers.indexOf(prefs.getString("buffer", "AUTO")).coerceAtLeast(0)) }
-    var retry by remember { mutableStateOf(prefs.getBoolean("retry", true)) }
-    var history by remember { mutableStateOf(prefs.getBoolean("history", true)) }
-    AlertDialog(onDismissRequest = onClose, title = { Text("Streaming") }, text = {
-        Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-            LuminaChoices("Buffer", listOf("Auto", "Low", "Medium", "High"), selected) {
-                selected = it; prefs.edit().putString("buffer", buffers[it]).apply()
-            }
-            LuminaToggle("Retry temporary errors", retry) { retry = it; prefs.edit().putBoolean("retry", it).apply() }
-            LuminaToggle("Remember secure streams", history) { history = it; prefs.edit().putBoolean("history", it).apply() }
-        }
-    }, confirmButton = { TextButton(onClose) { Text("Done") } })
-}
-
-@Composable
 private fun LuminaCaptionPreferences(onClose: () -> Unit) {
     val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("lumina_subtitle_tools", 0)
     val colors = listOf("White", "Yellow", "Mint", "Cyan")
@@ -193,10 +174,10 @@ private fun LuminaCaptionPreferences(onClose: () -> Unit) {
             LuminaChoices("Font", fonts, font) { font = it; prefs.edit().putString("font", fonts[it]).apply() }
             LuminaChoices("Color", colors, color) { color = it; prefs.edit().putString("color", colors[it]).apply() }
             Text("Text size · $size%")
-            Slider(size.toFloat(), { size = it.toInt() }, valueRange = 50f..200f,
+            LuminaRulerSlider(size.toFloat(), { size = it.toInt() }, valueRange = 50f..200f,
                 onValueChangeFinished = { prefs.edit().putInt("scale", size).apply() })
             Text("Background · $background%")
-            Slider(background.toFloat(), { background = it.toInt() }, valueRange = 0f..100f,
+            LuminaRulerSlider(background.toFloat(), { background = it.toInt() }, valueRange = 0f..100f,
                 onValueChangeFinished = { prefs.edit().putInt("background", background).apply() })
             LuminaToggle("Outline", outline) { outline = it; prefs.edit().putBoolean("outline", it).apply() }
         }

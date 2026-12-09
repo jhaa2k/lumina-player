@@ -20,7 +20,8 @@ import kotlin.math.max
 import kotlin.math.min
 
 internal enum class ProScreenMode(val label: String, val request: Int?) {
-    Auto("Auto (system)", ActivityInfo.SCREEN_ORIENTATION_FULL_USER),
+    Auto("Auto (match video)", ActivityInfo.SCREEN_ORIENTATION_FULL_USER),
+    Device("Follow device", ActivityInfo.SCREEN_ORIENTATION_FULL_USER),
     Portrait("Portrait", ActivityInfo.SCREEN_ORIENTATION_PORTRAIT),
     LandscapeLeft("Landscape left", ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE),
     LandscapeRight("Landscape right", ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE),
@@ -32,6 +33,19 @@ internal enum class ProFrameMode(val label: String) {
     Wide("16:9"), Standard("4:3"), Original("Original");
 }
 
+internal fun autoLuminaScreen(width: Int, height: Int, pixelAspect: Float, degrees: Int): ProScreenMode {
+    if (width <= 0 || height <= 0) return ProScreenMode.Device
+    val pixel = pixelAspect.takeIf { it.isFinite() && it > 0f } ?: 1f
+    val raw = width.toDouble() * pixel / height
+    val rotate = ((degrees % 360) + 360) % 360
+    val ratio = if (rotate == 90 || rotate == 270) 1.0 / raw else raw
+    return when {
+        ratio >= 1.12 -> ProScreenMode.LandscapeLeft
+        ratio <= 1.0 / 1.12 -> ProScreenMode.Portrait
+        else -> ProScreenMode.Device
+    }
+}
+
 internal fun rotationKey(uri: Uri): String =
     "video_angle_" + MessageDigest.getInstance("SHA-256").digest(uri.toString().toByteArray())
         .joinToString("") { "%02x".format(it.toInt() and 0xff) }
@@ -41,9 +55,10 @@ internal fun canRequestScreenMode(activity: ComponentActivity?): Boolean =
         activity.resources.configuration.smallestScreenWidthDp < 600
 
 internal fun requestProScreen(activity: ComponentActivity, mode: ProScreenMode, original: Int): Boolean {
-    if (mode != ProScreenMode.Auto && !canRequestScreenMode(activity)) return false
+    val fallback = mode == ProScreenMode.Auto || mode == ProScreenMode.Device
+    if (!fallback && !canRequestScreenMode(activity)) return false
     return runCatching {
-        activity.requestedOrientation = if (mode == ProScreenMode.Auto && !canRequestScreenMode(activity)) original else mode.request ?: original
+        activity.requestedOrientation = if (fallback && !canRequestScreenMode(activity)) original else mode.request ?: original
     }.isSuccess
 }
 
@@ -116,9 +131,9 @@ internal fun ProRotationDialog(
                         Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RadioButton(selected = screenMode == mode, enabled = mode == ProScreenMode.Auto || screenAvailable,
+                        RadioButton(selected = screenMode == mode, enabled = mode == ProScreenMode.Auto || mode == ProScreenMode.Device || screenAvailable,
                             onClick = { onScreenMode(mode) })
-                        TextButton(onClick = { onScreenMode(mode) }, enabled = mode == ProScreenMode.Auto || screenAvailable) { Text(mode.label) }
+                        TextButton(onClick = { onScreenMode(mode) }, enabled = mode == ProScreenMode.Auto || mode == ProScreenMode.Device || screenAvailable) { Text(mode.label) }
                     }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 10.dp))

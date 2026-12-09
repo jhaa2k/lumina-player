@@ -158,7 +158,7 @@ internal class ProLibraryStore(context: Context) {
 
     suspend fun record(uri: Uri, title: String, positionMs: Long, durationMs: Long, sessionId: String? = null,
                        atMs: Long = System.currentTimeMillis()) {
-        if (durationMs <= 0 || positionMs < 0 || !(uri.scheme == "content" || uri.scheme == "file" || hasNetwork(uri))) return
+        if (durationMs <= 0 || positionMs < 0 || !isLuminaLocalMedia(uri)) return
         write {
             val id = mediaId(uri, title)
             val existing = rawQuery("SELECT last_played FROM media WHERE id=?", arrayOf(id)).use {
@@ -266,14 +266,12 @@ internal class ProLibraryStore(context: Context) {
     private fun Cursor.asMedia(): ProLibraryMedia {
         val id = getString(getColumnIndexOrThrow("id"))
         val local = getColumnIndexOrThrow("uri_local")
-        val encrypted = getColumnIndexOrThrow("uri_encrypted")
         val ref = when {
             !isNull(local) -> getString(local)
-            !isNull(encrypted) -> unseal(getBlob(encrypted), id)
             else -> null
         }
         val last = getColumnIndexOrThrow("last_played")
-        return ProLibraryMedia(id, ref?.let(Uri::parse), getString(getColumnIndexOrThrow("title")),
+        return ProLibraryMedia(id, ref?.let(Uri::parse)?.takeIf(::isLuminaLocalMedia), getString(getColumnIndexOrThrow("title")),
             getLong(getColumnIndexOrThrow("position")), getLong(getColumnIndexOrThrow("duration")),
             if (isNull(last)) null else getLong(last), getInt(getColumnIndexOrThrow("favorite")) != 0,
             getInt(getColumnIndexOrThrow("complete")) != 0)

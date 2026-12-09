@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -396,267 +397,35 @@ private fun proDownloadValidate(file: File) {
 }
 
 class ProDownloadWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val id = inputData.getString("id").orEmpty()
-        val token = inputData.getString("token").orEmpty()
-        if (!downloadIdPattern.matches(id) || !downloadIdPattern.matches(token)) return@withContext Result.failure()
-        ProDownloads.lock(id).withLock { transfer(id, token) }
-    }
-
-    private fun transfer(id: String, token: String): Result {
-        val context = applicationContext
-        val entry = ProDownloads.read(context, id) ?: return Result.success()
-        if (entry.token != token || entry.status !in setOf(ProDownloadStatus.QUEUED, ProDownloadStatus.RUNNING)) {
-            return Result.success()
-        }
-        val part = ProDownloads.partial(context, id)
-        fun stillCurrent() = !isStopped && ProDownloads.read(context, id)?.token == token
-        try {
-            val secret = runCatching { ProDownloads.getSecret(context, id) }.getOrElse {
-                throw ProDownloadProblem("The saved source could not be opened securely. Remove this job and add the link again.")
-            }
-            val address = proDownloadAddress(secret.url) ?: throw ProDownloadProblem("The saved link is not a direct MP4 address.")
-            val prior = part.length().takeIf { secret.etag != null && it in 1..DOWNLOAD_CAP } ?: 0L
-            val opened = proDownloadOpen(address, prior, secret.etag)
-            opened.connection.useDownloadConnection { http ->
-                if (opened.code == 416 && prior > 0) {
-                    part.delete()
-                    ProDownloads.storeSecret(context, id, secret.copy(etag = null))
-                    throw ProDownloadProblem("The existing partial file could not be resumed. Retrying from the beginning.", true)
-                }
-                proDownloadCheckResponse(http, opened.code)
-                val range = try { proDownloadRange(http, opened.code, prior, secret.etag) }
-                    catch (problem: ProDownloadProblem) {
-                        part.delete()
-                        ProDownloads.storeSecret(context, id, secret.copy(etag = null))
-                        throw problem
-                    }
-                if (range.total > DOWNLOAD_CAP) throw ProDownloadProblem("This file exceeds the 512 MB download limit.")
-                if (ProDownloads.root(context).usableSpace < DOWNLOAD_HEADROOM + (range.total - range.offset).coerceAtLeast(0L)) {
-                    throw ProDownloadProblem("Not enough space to download this file.")
-                }
-                val etag = http.getHeaderField("ETag")?.takeIf {
-                    it.length in 2..512 && it.first() == '"' && it.last() == '"' && it.none(Char::isISOControl)
-                }
-                if (!stillCurrent()) return Result.success()
-                ProDownloads.storeSecret(context, id, secret.copy(etag = etag))
-                ProDownloads.change(context, id, token) { it.copy(
-                    status = ProDownloadStatus.RUNNING, bytes = range.offset, total = range.total, message = null
-                ) }
-                var bytes = range.offset
-                var lastReported = android.os.SystemClock.elapsedRealtime()
-                var lastChecked = lastReported
-                val started = lastReported
-                http.inputStream.use { input ->
-                    FileOutputStream(part, range.offset > 0).use { output ->
-                        val buffer = ByteArray(64 * 1024)
-                        while (true) {
-                            val now = android.os.SystemClock.elapsedRealtime()
-                            if (isStopped) return Result.success()
-                            if (now - lastChecked >= 400) {
-                                if (!stillCurrent()) return Result.success()
-                                lastChecked = now
-                            }
-                            if (now - started > 8 * 60_000L) throw ProDownloadProblem("Download paused after a long connection. Continuing shortly.", true)
-                            val amount = input.read(buffer)
-                            if (amount < 0) break
-                            bytes += amount
-                            if (bytes > DOWNLOAD_CAP || (range.finalForResponse > 0 && bytes > range.finalForResponse)) {
-                                throw ProDownloadProblem("The response exceeded the permitted download size.")
-                            }
-                            if (now - lastReported >= 800) {
-                                if (ProDownloads.root(context).usableSpace < DOWNLOAD_HEADROOM) throw ProDownloadProblem("Storage is full.")
-                                ProDownloads.change(context, id, token) { it.copy(bytes = bytes - amount) }
-                                lastReported = now
-                            }
-                            output.write(buffer, 0, amount)
-                        }
-                        output.fd.sync()
-                    }
-                }
-                if (!stillCurrent()) return Result.success()
-                if (range.finalForResponse > 0 && bytes != range.finalForResponse || range.total > 0 && bytes != range.total) {
-                    throw ProDownloadProblem("The download was interrupted. Retrying.", true)
-                }
-                try { proDownloadValidate(part) } catch (problem: ProDownloadProblem) {
-                    part.delete()
-                    throw problem
-                } catch (_: Exception) {
-                    part.delete()
-                    throw ProDownloadProblem("The download is not a playable, unprotected MP4.")
-                }
-                ProDownloads.publish(context, id, token, bytes)
-                return Result.success()
-            }
-        } catch (cancel: kotlinx.coroutines.CancellationException) {
-            throw cancel
-        } catch (failure: Exception) {
-            if (!stillCurrent()) return Result.success()
-            val problem = when (failure) {
-                is ProDownloadProblem -> failure
-                is SSLException -> ProDownloadProblem("The server’s security certificate could not be verified.")
-                is java.net.UnknownHostException -> ProDownloadProblem("Server address could not be reached.", true)
-                is IOException -> ProDownloadProblem("The connection or local storage interrupted the download.", true)
-                else -> ProDownloadProblem("Could not save this download.")
-            }
-            val automatic = problem.retryable && runAttemptCount < 2
-            ProDownloads.change(context, id, token) { it.copy(
-                status = if (automatic) ProDownloadStatus.QUEUED else ProDownloadStatus.ERROR,
-                bytes = part.length(), message = problem.safeText
-            ) }
-            return if (automatic) Result.retry() else Result.failure()
-        }
-    }
+    // Finish obsolete scheduled work without fetching anything or deleting old files.
+    override suspend fun doWork(): Result = Result.success()
 }
 
-private inline fun <T> HttpURLConnection.useDownloadConnection(block: (HttpURLConnection) -> T): T =
-    try { block(this) } finally { disconnect() }
- 
+private fun proLegacyOfflineVideos(context: Context): List<Pair<String, File>> =
+    ProDownloads.entries(context).mapNotNull { entry ->
+        val file = ProDownloads.finished(context, entry.id)
+        if (file.isFile && file.length() > 0L) entry.title to file else null
+    }
+
+internal fun proHasLegacyOfflineVideos(context: Context): Boolean = proLegacyOfflineVideos(context).isNotEmpty()
 
 @Composable
-fun ProDownloadDialog(
-    onDismiss: () -> Unit,
-    onPlay: (Uri, String) -> Unit,
-    initialUrl: String? = null,
-) {
+internal fun ProSavedOfflineVideosDialog(onDismiss: () -> Unit, onPlay: (Uri, String) -> Unit) {
     val context = LocalContext.current.applicationContext
-    val scope = rememberCoroutineScope()
-    var url by remember { mutableStateOf(initialUrl.orEmpty()) }
-    var title by remember { mutableStateOf("") }
-    var unmetered by remember { mutableStateOf(true) }
-    var allowHttp by remember { mutableStateOf(false) }
-    var tried by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var notice by remember { mutableStateOf<String?>(null) }
-    var entries by remember { mutableStateOf(emptyList<ProDownloadEntry>()) }
-    var delete by remember { mutableStateOf<ProDownloadEntry?>(null) }
-    val validAddress = remember(url) { proDownloadAddress(url) }
-    val cleartext = validAddress?.scheme.equals("http", ignoreCase = true)
-    suspend fun refresh() { entries = withContext(Dispatchers.IO) { ProDownloads.entries(context) } }
-    fun change(update: () -> Unit) {
-        scope.launch {
-            val success = withContext(Dispatchers.IO) { runCatching(update).isSuccess }
-            if (!success) notice = "Could not update this download."
-            refresh()
-        }
-    }
-    LaunchedEffect(context) {
-        withContext(Dispatchers.IO) { ProDownloads.recover(context) }
-        while (true) { refresh(); delay(750) }
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Offline downloads") },
-        text = {
-            Column(Modifier.heightIn(max = 450.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(DOWNLOAD_FORMAT_NOTICE + " Up to 512 MB per video.", style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = { if (it.length <= 4096) { url = it; allowHttp = false } },
-                    label = { Text("Direct MP4 URL") },
-                    placeholder = { Text("https://example.com/video.mp4") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    isError = tried && validAddress == null,
-                    supportingText = if (tried && validAddress == null) {{
-                        Text("Enter a valid HTTP or HTTPS link with no query, fragment, username, or password.")
-                    }} else null,
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                )
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { if (it.length <= 80 && it.none(Char::isISOControl)) title = it },
-                    label = { Text("Name (optional)") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                )
-                ProDownloadCheck("Wi-Fi or unmetered network only", unmetered) { unmetered = it }
-                if (cleartext) ProDownloadCheck("Allow this unencrypted HTTP link", allowHttp) { allowHttp = it }
-                Button(
-                    onClick = {
-                        tried = true
-                        notice = null
-                        val address = validAddress
-                        if (address == null) return@Button
-                        if (cleartext && !allowHttp) { notice = "Confirm the unencrypted connection first."; return@Button }
-                        if (entries.size >= 50) { notice = "Remove a download first. The list limit is 50."; return@Button }
-                        busy = true
-                        val label = title.trim().ifBlank { "Offline video" }
-                        val unmeteredOnly = unmetered
-                        scope.launch {
-                            val success = withContext(Dispatchers.IO) {
-                                runCatching { ProDownloads.create(context, address, label, unmeteredOnly) }.isSuccess
-                            }
-                            notice = if (success) "Download queued." else "Could not queue the download securely."
-                            if (success) { url = ""; title = ""; tried = false; allowHttp = false }
-                            busy = false
-                            refresh()
-                        }
-                    },
-                    enabled = !busy,
-                ) { Text(if (busy) "Queuing…" else "Queue download") }
-                notice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                HorizontalDivider()
-                Text("Your downloads", style = MaterialTheme.typography.titleSmall)
-                if (entries.isEmpty()) Text("Nothing saved offline yet.", style = MaterialTheme.typography.bodySmall)
-                entries.forEach { item ->
-                    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(item.title, style = MaterialTheme.typography.titleSmall)
-                        val bytes = android.text.format.Formatter.formatShortFileSize(context, item.bytes)
-                        val total = item.total.takeIf { it > 0L }?.let { android.text.format.Formatter.formatShortFileSize(context, it) }
-                        val status = if (item.status == ProDownloadStatus.QUEUED && item.unmetered) "Queued · unmetered only" else item.status.label
-                        Text("$status · $bytes" + (total?.let { " / $it" } ?: ""), style = MaterialTheme.typography.bodySmall)
-                        if (item.status == ProDownloadStatus.RUNNING) {
-                            if (item.total > 0L) LinearProgressIndicator(
-                                progress = { (item.bytes.toFloat() / item.total).coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) else LinearProgressIndicator(Modifier.fillMaxWidth())
-                        }
-                        item.message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            when (item.status) {
-                                ProDownloadStatus.RUNNING, ProDownloadStatus.QUEUED ->
-                                    TextButton(onClick = { change { ProDownloads.pause(context, item) } }) { Text("Pause") }
-                                ProDownloadStatus.PAUSED, ProDownloadStatus.ERROR ->
-                                    TextButton(onClick = { change { ProDownloads.resume(context, item) } }) {
-                                        Text(if (item.status == ProDownloadStatus.ERROR) "Retry" else "Resume")
-                                    }
-                                ProDownloadStatus.DONE ->
-                                    TextButton(onClick = {
-                                        scope.launch {
-                                            val file = withContext(Dispatchers.IO) {
-                                                ProDownloads.finished(context, item.id).takeIf { it.isFile && it.length() > 0L }
-                                            }
-                                            if (file != null) onPlay(Uri.fromFile(file), item.title)
-                                            else notice = "The saved video is no longer on this device."
-                                        }
-                                    }) { Text("Play offline") }
-                                ProDownloadStatus.DELETING -> Unit
-                            }
-                            TextButton(onClick = { delete = item }) { Text("Remove") }
-                        }
-                    }
+    var files by remember { mutableStateOf<List<Pair<String, File>>?>(null) }
+    LaunchedEffect(context) { files = withContext(Dispatchers.IO) { proLegacyOfflineVideos(context) } }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Saved offline videos") }, text = {
+        Column(Modifier.heightIn(max = 376.dp).verticalScroll(rememberScrollState())) {
+            val current = files
+            if (current == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+            else if (current.isEmpty()) Text("No previously saved videos were found on this device.")
+            else current.forEach { (title, file) ->
+                TextButton(onClick = { onPlay(Uri.fromFile(file), title) }, modifier = Modifier.fillMaxWidth()) {
+                    LuminaMark(Mark.Play, MaterialTheme.colorScheme.primary, Modifier.size(20.dp))
+                    androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
+                    Text(title)
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
-    )
-    delete?.let { item ->
-        AlertDialog(
-            onDismissRequest = { delete = null },
-            title = { Text("Remove offline video?") },
-            text = { Text("This stops any transfer and deletes only Lumina’s offline copy.") },
-            confirmButton = { TextButton(onClick = { delete = null; change { ProDownloads.remove(context, item) } }) { Text("Remove") } },
-            dismissButton = { TextButton(onClick = { delete = null }) { Text("Keep") } },
-        )
-    }
-}
-
-@Composable
-private fun ProDownloadCheck(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(checked = checked, onCheckedChange = onChange)
-        Text(label, style = MaterialTheme.typography.bodyMedium)
-    }
+        }
+    }, confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } })
 }

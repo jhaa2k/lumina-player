@@ -50,9 +50,14 @@ private val proBackupGroups = listOf(
     ProSettingsGroup("player", "lumina", listOf(
         number("theme", "Appearance", 0, 0..2),
         number("appearance_accent", "Accent color", 0, 0..3),
-        choice("screen_default", "Screen rotation", "Auto", "Portrait", "LandscapeLeft", "LandscapeRight"),
+        choice("screen_default", "Screen rotation", "Auto", "Device", "Portrait", "LandscapeLeft", "LandscapeRight"),
         ProSetting("overlay_seconds", "Hide controls after (seconds)", 3) { it in listOf(2, 3, 5, 8) },
         ProSetting("player_speed", "Default playback speed (%)", 100) { it in listOf(50, 75, 100, 125, 150, 200) },
+        flag("overlay_ticks", "Tick marks", true),
+        flag("overlay_compact", "Compact transport", false),
+        flag("overlay_time", "Playback times", true),
+        flag("overlay_buffered", "Buffered progress", true),
+        flag("overlay_paused", "Keep controls visible while paused", true),
         flag("overlay_contrast", "High contrast controls", false),
         choice("library_sort", "Library sort", "Recent", "Name", "Longest"),
         flag("library_show_folder", "Show folder names", true),
@@ -69,11 +74,6 @@ private val proBackupGroups = listOf(
         flag(LuminaEqEnabledKey, "Equalizer", false),
         choice(LuminaEqPresetKey, "Equalizer preset", "Flat", "Bass", "Voice", "Cinema", "Night", "Custom"),
     ) + (0..4).map { number(luminaEqGainKey(it), "EQ band ${it + 1} (dB)", 0, -10..10) }),
-    ProSettingsGroup("network", "lumina_network_v1", listOf(
-        choice("buffer", "Network buffer", "AUTO", "LOW", "MEDIUM", "HIGH"),
-        flag("retry", "Retry temporary stream errors", true),
-        flag("history", "Remember secure streams", true),
-    )),
     ProSettingsGroup("subtitles", "lumina_subtitle_tools", listOf(
         choice("font", "Subtitle font", "System", "Serif", "Mono"),
         number("scale", "Subtitle size (%)", 100, 50..200),
@@ -271,7 +271,7 @@ fun ProSettingsDialog(onDismiss: () -> Unit, onApplied: () -> Unit = {}) {
             title = { Text("Settings backup & reset") },
             text = {
                 Column(Modifier.heightIn(max = 350.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Back up appearance, playback, subtitle style and network preferences. Video files, history, playlists, URLs and credentials are never included.")
+                    Text("Back up appearance, playback, and subtitle preferences. Video files, history, playlists, URLs and credentials are never included.")
                     OutlinedButton(enabled = !busy, onClick = { save.launch("Lumina-settings.json") }) { Text("Export settings") }
                     OutlinedButton(enabled = !busy, onClick = { open.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }) { Text("Import settings") }
                     TextButton(enabled = !busy, onClick = { preview = proPreviewReset(context); message = null }) { Text("Reset preferences") }

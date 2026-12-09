@@ -1,8 +1,6 @@
 package com.lumina.player
 
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,7 +40,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -67,7 +64,6 @@ internal fun ProLibraryPanel(
     onPlayPlaylist: ((List<ProLibraryMedia>, Int) -> Unit)?,
     onDismiss: () -> Unit,
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
     val tabs = listOf("History", "Favorites", "Playlists")
@@ -80,16 +76,11 @@ internal fun ProLibraryPanel(
     var nameForm by remember { mutableStateOf<Pair<String, String>?>(null) }
     var pendingDelete by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
     var playlistTarget by remember { mutableStateOf<ProLibraryMedia?>(null) }
-    var pendingImport by remember { mutableStateOf<ProLibraryM3u.Import?>(null) }
-    var pendingExport by remember { mutableStateOf<Pair<String, ProLibraryM3u.Export>?>(null) }
-    var exportToWrite by remember { mutableStateOf<ProLibraryM3u.Export?>(null) }
-    var notice by remember { mutableStateOf<String?>(null) }
 
     fun mutate(operation: suspend () -> Unit) {
         if (busy) return
         busy = true
         failure = null
-        notice = null
         scope.launch {
             try {
                 operation()
@@ -101,21 +92,6 @@ internal fun ProLibraryPanel(
             } finally {
                 busy = false
             }
-        }
-    }
-    val pickPlaylist = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) mutate {
-            val imported = ProLibraryM3u.read(context, uri)
-            if (imported.entries.isEmpty()) failure = "No shareable HTTP, HTTPS or RTSP links found in this M3U file."
-            else pendingImport = imported
-        }
-    }
-    val savePlaylist = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/x-mpegurl")) { uri ->
-        val plan = exportToWrite
-        exportToWrite = null
-        if (uri != null && plan != null) mutate {
-            ProLibraryM3u.write(context, uri, plan)
-            notice = "M3U saved."
         }
     }
     LaunchedEffect(store, revision) {
@@ -169,9 +145,6 @@ internal fun ProLibraryPanel(
                             }
                         }
                     }
-                    notice?.let { message ->
-                        Text(message, Modifier.padding(vertical = 8.dp), color = colors.primary)
-                    }
                     failure?.let { error ->
                         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                             Text(error, color = colors.error)
@@ -203,11 +176,6 @@ internal fun ProLibraryPanel(
                                                 Text("Play all")
                                             }
                                         }
-                                        TextButton(onClick = {
-                                            val plan = ProLibraryM3u.prepare(selected)
-                                            if (plan.included == 0) failure = "This playlist has no shareable network links."
-                                            else pendingExport = selected.name to plan
-                                        }) { Text("Export M3U") }
                                     }
                                 }
                                 if (selected.items.isEmpty()) item { ProLibraryEmpty("This playlist is empty", "Open History or Favorites and choose Add to playlist.") { selectedId = null; tab = 0 } }
@@ -222,7 +190,6 @@ internal fun ProLibraryPanel(
                             } else if (tab == 2) {
                                 item {
                                     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                                        TextButton(onClick = { pickPlaylist.launch(arrayOf("*/*")) }) { Text("Import M3U") }
                                         Button(onClick = { nameForm = "" to "" }) { Text("New playlist") }
                                     }
                                 }
@@ -273,37 +240,6 @@ internal fun ProLibraryPanel(
                 }
             }
         }
-    }
-    pendingImport?.let { imported ->
-        var name by rememberSaveable(imported.entries.size, imported.skipped) { mutableStateOf("Imported playlist") }
-        AlertDialog(onDismissRequest = { pendingImport = null }, title = { Text("Import M3U playlist") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${imported.entries.size} links ready · ${imported.skipped} skipped.")
-                    Text("Files, private hosts, and links with credentials or query strings aren’t imported. No stream is opened.")
-                    OutlinedTextField(name, onValueChange = { if (it.length <= 80) name = it }, singleLine = true,
-                        label = { Text("Playlist name") })
-                }
-            }, confirmButton = {
-                Button(enabled = name.isNotBlank(), onClick = {
-                    pendingImport = null
-                    mutate { selectedId = store.createImportedPlaylist(name.trim(), imported.entries); tab = 2 }
-                }) { Text("Import") }
-            }, dismissButton = { TextButton(onClick = { pendingImport = null }) { Text("Cancel") } })
-    }
-    pendingExport?.let { (name, plan) ->
-        AlertDialog(onDismissRequest = { pendingExport = null }, title = { Text("Export network M3U") },
-            text = {
-                Text("${plan.included} links will be written · ${plan.skipped} left out. Local files, private hosts and links with credentials or query strings aren’t shared. The exported file is plain text; review it before sharing.")
-            }, confirmButton = {
-                Button(onClick = {
-                    pendingExport = null
-                    exportToWrite = plan
-                    val safeName = name.map { if (it.isLetterOrDigit() || it == '-' || it == '_') it else '_' }
-                        .joinToString("").trim('_').take(64).ifBlank { "Lumina_playlist" }
-                    savePlaylist.launch("$safeName.m3u")
-                }) { Text("Save file") }
-            }, dismissButton = { TextButton(onClick = { pendingExport = null }) { Text("Cancel") } })
     }
     nameForm?.let { (id, previous) ->
         ProLibraryNameForm(previous, onCancel = { nameForm = null }, onSave = { name ->
@@ -381,7 +317,7 @@ private fun ProLibraryRow(item: ProLibraryMedia, onOpen: () -> Unit, actions: Li
             }
             if (item.uri != null) TextButton(onClick = onOpen) { Text(if (item.resumeMs > 0) "Resume" else "Play") }
             if (actions.isNotEmpty()) Box {
-                TextButton(onClick = { menu = true }) { Text("More") }
+                ActionMark(Mark.More, "More options", MaterialTheme.colorScheme.onSurfaceVariant) { menu = true }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     actions.forEach { (label, action) ->
                         DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; action() })

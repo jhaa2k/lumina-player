@@ -2,7 +2,7 @@ name: Android APK
 
 on:
   push:
-    branches: [main, upgrade/lumina-pro, upgrade/lumina-pro-next, upgrade/lumina-pro-privacy, upgrade/lumina-modern-player]
+    branches: [main, upgrade/lumina-pro, upgrade/lumina-pro-next, upgrade/lumina-pro-privacy, upgrade/lumina-modern-player, upgrade/lumina-offline]
     tags: ['v*']
   pull_request:
     branches: [main]
@@ -78,6 +78,9 @@ jobs:
           "$tools/aapt" dump badging dist/*.apk > "$RUNNER_TEMP/lumina-badging.txt"
           grep -F "package: name='com.lumina.player'" "$RUNNER_TEMP/lumina-badging.txt"
           grep -Fx "sdkVersion:'26'" "$RUNNER_TEMP/lumina-badging.txt"
+          if grep -Fq "android.permission.INTERNET" "$RUNNER_TEMP/lumina-badging.txt"; then
+            echo "::error::Offline APK unexpectedly requests internet access"; exit 1
+          fi
           if [[ "$IS_RELEASE" == true ]]; then
             version=$(sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p" "$RUNNER_TEMP/lumina-badging.txt")
             if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then

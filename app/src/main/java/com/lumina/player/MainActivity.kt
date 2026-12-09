@@ -37,7 +37,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
@@ -159,7 +158,7 @@ private fun App(external: Uri?, backgroundAudio: ProBackgroundAudio, appLock: Pr
     var sessionNonce by rememberSaveable { mutableStateOf(java.util.UUID.randomUUID().toString()) }
     var pendingOpen by remember { mutableStateOf<Triple<Uri,String,Long>?>(null) }
     var showCollections by remember { mutableStateOf(false) }
-    var webDavActive by remember { mutableStateOf<ProWebDavPlayback?>(null) }
+    var localOnlyNotice by remember { mutableStateOf(false) }
     val library = remember(ctx.applicationContext) { ProLibraryStore(ctx.applicationContext) }
     val scope = rememberCoroutineScope()
     val stateHolder = rememberSaveableStateHolder()
@@ -167,11 +166,11 @@ private fun App(external: Uri?, backgroundAudio: ProBackgroundAudio, appLock: Pr
     LaunchedEffect(appLock.enabled) { if (appLock.enabled) backgroundAudio.stop() }
 
     suspend fun reloadRecent() {
-        val item = library.snapshot().history.firstOrNull { it.uri?.scheme == "content" && it.resumeMs > 0 }
+        val item = library.snapshot().history.firstOrNull { it.uri?.let(::isLuminaLocalMedia) == true && it.resumeMs > 0 }
         recent = item?.uri?.let { RecentVideo(it, item.title, item.resumeMs, item.durationMs) }
     }
     fun start(uri: Uri, title: String, position: Long) {
-        webDavActive = null
+        if (!isLuminaLocalMedia(uri)) { localOnlyNotice = true; return }
         backgroundAudio.stop()
         sessionNonce = java.util.UUID.randomUUID().toString()
         playingTitle = title
@@ -179,6 +178,7 @@ private fun App(external: Uri?, backgroundAudio: ProBackgroundAudio, appLock: Pr
         playingUri = uri.toString()
     }
     fun requestOpen(uri: Uri, title: String, suggested: Long) {
+        if (!isLuminaLocalMedia(uri)) { localOnlyNotice = true; return }
         scope.launch {
             val from = if (privateSession) 0L else if (suggested > 0) suggested else runCatching { library.resume(uri) }.getOrDefault(0L)
             when {
@@ -190,7 +190,7 @@ private fun App(external: Uri?, backgroundAudio: ProBackgroundAudio, appLock: Pr
     }
     fun jumpTo(index: Int, useResume: Boolean = false) {
         val item = playbackQueue.getOrNull(index) ?: return
-        val uri = item.uri ?: return
+        val uri = item.uri?.takeIf(::isLuminaLocalMedia) ?: return
         queueIndex = index
         if (useResume) requestOpen(uri, item.title, item.resumeMs) else start(uri, item.title, 0)
     }
@@ -209,20 +209,29 @@ private fun App(external: Uri?, backgroundAudio: ProBackgroundAudio, appLock: Pr
             }
         }
     }
+    var ruler by remember { mutableStateOf(prefs.getBoolean("overlay_ticks", true)) }
+    DisposableEffect(prefs) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == "overlay_ticks") ruler = prefs.getBoolean("overlay_ticks", true)
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     LuminaTheme(dark, accent) {
+        CompositionLocalProvider(LocalLuminaRuler provides ruler) {
         val uri = playingUri?.let(Uri::parse)
         if (uri != null) key(uri, sessionNonce) {
             val immutableTitle = playingTitle
             val immutableSession = sessionNonce
             PlayerScreen(
-                uri, immutableTitle, startPosition, privateSession || webDavActive != null, webDavActive, appLock.enabled,
+                uri, immutableTitle, startPosition, privateSession, appLock.enabled,
                 onPosition = { position, duration ->
-                    if (!privateSession && webDavActive == null) {
+                    if (!privateSession) {
                         val sampledAt = System.currentTimeMillis()
                         scope.launch { runCatching { library.record(uri, immutableTitle, position, duration, immutableSession, sampledAt) } }
                     }
                 },
-                onFavorite = if (privateSession || webDavActive != null) null else ({
+                onFavorite = if (privateSession) null else ({
                     library.toggleFavorite(uri, immutableTitle)
                 }),
                 backgroundAudio = backgroundAudio,
@@ -232,7 +241,6 @@ private fun App(external: Uri?, backgroundAudio: ProBackgroundAudio, appLock: Pr
                 onEnded = { if (prefs.getBoolean("pro_autonext", true)) jumpTo(queueIndex + 1) },
                 onBack = {
                     playingUri = null
-                    webDavActive = null
                     scope.launch {
                         // Let composition dispose and flush the final playback checkpoint.
                         delay(160)
@@ -248,12 +256,6 @@ private fun App(external: Uri?, backgroundAudio: ProBackgroundAudio, appLock: Pr
                 onAppearance = {
                     mode = prefs.getInt("theme", 0).coerceIn(0, 2)
                     accent = prefs.getInt("appearance_accent", 0).coerceIn(0, 3)
-                },
-                onWebDavPlay = { item ->
-                    playbackQueue = emptyList()
-                    queueIndex = -1
-                    start(item.uri, item.title, 0)
-                    webDavActive = item
                 },
                 onIncognito = {
                     privateSession = !privateSession
@@ -286,6 +288,11 @@ private fun App(external: Uri?, backgroundAudio: ProBackgroundAudio, appLock: Pr
                 },
             )
         }
+        if (localOnlyNotice) AlertDialog(
+            onDismissRequest = { localOnlyNotice = false }, title = { Text("Open a local video") },
+            text = { Text("Lumina no longer opens online streams. Save the video to your device first.") },
+            confirmButton = { TextButton(onClick = { localOnlyNotice = false }) { Text("Done") } },
+        )
         pendingOpen?.let { (selection, title, from) ->
             AlertDialog(
                 onDismissRequest = { pendingOpen = null },
@@ -295,6 +302,7 @@ private fun App(external: Uri?, backgroundAudio: ProBackgroundAudio, appLock: Pr
                 dismissButton = { TextButton(onClick = { pendingOpen = null; start(selection, title, 0) }) { Text("Start over") } },
             )
         }
+    }
     }
 }
 
@@ -306,7 +314,6 @@ private enum class VideoOrder(val label: String) {
 @Composable
 private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgroundAudio, appLock: ProAppLockControls, setMode: (Int) -> Unit,
                     onCollections: () -> Unit, incognito: Boolean, onIncognito: () -> Unit, onAppearance: () -> Unit,
-                    onWebDavPlay: (ProWebDavPlayback) -> Unit,
                     play: (Uri, String, Long) -> Unit) {
     val ctx = LocalContext.current
     val colors = MaterialTheme.colorScheme
@@ -326,15 +333,19 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
     var showTheme by remember { mutableStateOf(false) }
     var showSort by remember { mutableStateOf(false) }
     var showFolders by remember { mutableStateOf(false) }
-    var showUrl by remember { mutableStateOf(false) }
     var showScopedFolders by remember { mutableStateOf(false) }
-    var showDownloads by remember { mutableStateOf(false) }
-    var showWebDav by remember { mutableStateOf(false) }
+    var showSavedVideos by remember { mutableStateOf(false) }
+    var hasSavedVideos by remember { mutableStateOf(false) }
+    LaunchedEffect(ctx) { hasSavedVideos = withContext(Dispatchers.IO) { proHasLegacyOfflineVideos(ctx) } }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         granted = it
         if (it) refresh++
     }
-    val browse = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val localVideoPicker = remember { object : ActivityResultContracts.OpenDocument() {
+        override fun createIntent(context: Context, input: Array<String>): android.content.Intent =
+            super.createIntent(context, input).putExtra(android.content.Intent.EXTRA_LOCAL_ONLY, true)
+    } }
+    val browse = rememberLauncherForActivityResult(localVideoPicker) { uri ->
         if (uri != null) {
             runCatching { ctx.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             play(uri, displayVideoName(ctx, uri), 0)
@@ -406,7 +417,8 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
                 val featured = recent
                 Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
-                        .background(Brush.linearGradient(listOf(Color(0xFF202C24), Color(0xFF101815))))
+                        .background(Brush.linearGradient(listOf(
+                            androidx.compose.ui.graphics.lerp(Color(0xFF15171D), colors.primary, .15f), Color(0xFF0F1217))))
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -425,32 +437,24 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
                             modifier = Modifier.heightIn(min = 48.dp),
                         ) { Text("Resume at ${fmt(featured.position)}") }
                     } else {
-                        Text("Open a file or stream a video from a link.", color = Color(0xFFD5E4D8), style = MaterialTheme.typography.bodyMedium)
+                        Text("Play videos from your phone, SD card or folders.", color = Color(0xFFD5E4D8), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
             item(key = "sources", span = { GridItemSpan(maxLineSpan) }) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     SourceTile("Open file", Mark.File, Modifier.weight(1f), openFile)
-                    SourceTile("Open URL", Mark.Link, Modifier.weight(1f)) { showUrl = true }
+                    SourceTile("Browse folders", Mark.Folder, Modifier.weight(1f)) { showScopedFolders = true }
                 }
             }
             item(key = "audio", span = { GridItemSpan(maxLineSpan) }) {
                 ProBackgroundAudioBar(backgroundAudio) { uri, title, from -> play(uri, title, from) }
             }
-            item(key = "folders-downloads", span = { GridItemSpan(maxLineSpan) }) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SourceTile("Browse folders", Mark.Folder, Modifier.weight(1f)) { showScopedFolders = true }
-                    if (!incognito) SourceTile("Downloads", Mark.Download, Modifier.weight(1f)) { showDownloads = true }
-                }
+            if (hasSavedVideos) item(key = "saved-offline", span = { GridItemSpan(maxLineSpan) }) {
+                SourceTile("Saved offline videos", Mark.Download, Modifier.fillMaxWidth()) { showSavedVideos = true }
             }
             item(key = "collections", span = { GridItemSpan(maxLineSpan) }) {
-                OutlinedButton(onClick = onCollections, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    Text("History, favorites & playlists")
-                }
-                OutlinedButton(onClick = { showWebDav = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    Text("Connect to WebDAV")
-                }
+                SourceTile("History, favorites & playlists", Mark.Queue, Modifier.fillMaxWidth(), onCollections)
                 if (incognito) Text("Incognito: new playback is not saved", color = colors.onSurfaceVariant)
             }
             if (granted && ready && !scanFailed && videos.isNotEmpty()) {
@@ -516,12 +520,10 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
             }
         }
     }
-    if (showUrl) ProNetworkDialog({ showUrl = false }) { uri -> showUrl = false; play(uri, "Network stream", 0) }
     if (showScopedFolders) ProFoldersPanel(onOpen = { uri, title, from -> showScopedFolders = false; play(uri, title, from) },
         onDismiss = { showScopedFolders = false })
-    if (showWebDav) ProWebDavPanel(onDismiss = { showWebDav = false }, onPlay = { showWebDav = false; onWebDavPlay(it) })
-    if (showDownloads) ProDownloadDialog(onDismiss = { showDownloads = false },
-        onPlay = { uri, title -> showDownloads = false; play(uri, title, 0) })
+    if (showSavedVideos) ProSavedOfflineVideosDialog(onDismiss = { showSavedVideos = false },
+        onPlay = { uri, title -> showSavedVideos = false; play(uri, title, 0) })
 
 }
 
@@ -591,7 +593,7 @@ private fun VideoArtwork(v: Video, modifier: Modifier = Modifier.fillMaxWidth())
 
 /**
  * Watch touches before dispatching them to Media3. Drags in the video body take
- * over only after touch slop, so taps on native controls still work normally.
+ * over only after touch slop; the Compose transport owns touches while visible.
  */
 class GesturePlayerView @JvmOverloads constructor(
     context: Context, attrs: android.util.AttributeSet? = null,
@@ -599,6 +601,7 @@ class GesturePlayerView @JvmOverloads constructor(
     var canGesture: () -> Boolean = { false }
     var controllerVisible: () -> Boolean = { true }
     var allowSingleTap: () -> Boolean = { true }
+    var onReveal: () -> Unit = {}
     var pinchEnabled: () -> Boolean = { false }
     var onPinch: (Float, Float, Float) -> Unit = { _, _, _ -> }
     var holdDelay: () -> Long? = { null }
@@ -630,7 +633,7 @@ class GesturePlayerView @JvmOverloads constructor(
     private val tapDetector = android.view.GestureDetector(context, object : android.view.GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: android.view.MotionEvent): Boolean = true
         override fun onSingleTapConfirmed(e: android.view.MotionEvent): Boolean {
-            if (canGesture() && !held && allowSingleTap()) showController()
+            if (canGesture() && !held && allowSingleTap()) onReveal()
             return true
         }
         override fun onDoubleTap(e: android.view.MotionEvent): Boolean {
@@ -655,7 +658,7 @@ class GesturePlayerView @JvmOverloads constructor(
         when (event.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> {
                 downX = x; downY = y
-                eligible = canGesture() && width > 0 && downX in 0f..width.toFloat() && downY > height * .14f && downY < height * .78f
+                eligible = !controllerVisible() && canGesture() && width > 0 && downX in 0f..width.toFloat() && downY > height * .14f && downY < height * .78f
                 playerDebug(context, "Video touch ${downX.toInt()},${downY.toInt()} in ${width}x${height}; gestures=$eligible")
                 trackingTaps = eligible && !controllerVisible()
                 dragging = false
@@ -754,7 +757,7 @@ private fun playerDebug(context: Context, event: String) {
 @Composable
 private fun PlayerScreen(
     uri: Uri, title: String, startPosition: Long, incognito: Boolean,
-    authenticatedSource: ProWebDavPlayback?, appLockEnabled: Boolean,
+    appLockEnabled: Boolean,
     onPosition: (Long, Long) -> Unit, onFavorite: (suspend () -> Boolean)?,
     backgroundAudio: ProBackgroundAudio,
     queue: List<String>, queueIndex: Int, onQueueJump: (Int) -> Unit,
@@ -781,13 +784,14 @@ private fun PlayerScreen(
     var showProSubtitle by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
     var showPictureSound by remember { mutableStateOf(false) }
-    var showQuality by remember { mutableStateOf(false) }
+    var showCustomize by remember { mutableStateOf(false) }
+    var showAudioTracks by remember { mutableStateOf(false) }
     var screenMode by rememberSaveable { mutableStateOf(ProScreenMode.values().firstOrNull {
         it != ProScreenMode.Locked && it.name == preferences.getString("screen_default", "Auto")
     } ?: ProScreenMode.Auto) }
     val originalOrientation = remember(activity) { activity?.requestedOrientation }
-    val overlayTimeout = preferences.getInt("overlay_seconds", 3).coerceIn(2, 8) * 1000
-    val highContrast = preferences.getBoolean("overlay_contrast", false)
+    var controls by remember { mutableStateOf(luminaControlOptions(preferences)) }
+    val highContrast = controls.contrast
     val playerAccent = luminaAccent(preferences.getInt("appearance_accent", 0), dark = true)
     val saveAngle = !incognito && preferences.getBoolean("pro_remember_angle", true)
     val angleKey = remember(uri) { rotationKey(uri) }
@@ -796,6 +800,10 @@ private fun PlayerScreen(
     val pip = (activity as? MainActivity)?.inPlayerPip == true
     val playerScope = rememberCoroutineScope()
     var controlsVisible by remember { mutableStateOf(true) }
+    var controlsPulse by remember { mutableIntStateOf(0) }
+    var activelyPlaying by remember { mutableStateOf(false) }
+    var scrubbing by remember { mutableStateOf(false) }
+    fun showOverlay() { controlsVisible = true; controlsPulse++ }
     var playbackFailed by remember { mutableStateOf(false) }
     var hud by remember { mutableStateOf<PlaybackHud?>(null) }
     var hudRevision by remember { mutableIntStateOf(0) }
@@ -808,14 +816,13 @@ private fun PlayerScreen(
     }
     val publishPosition by rememberUpdatedState(onPosition)
     val player = remember(uri) {
-        proNetworkConfigure(ExoPlayer.Builder(ctx)
+        ExoPlayer.Builder(ctx)
             .setSeekBackIncrementMs(gestureSettings.skipSeconds * 1000L)
-            .setSeekForwardIncrementMs(gestureSettings.skipSeconds * 1000L), ctx, uri).build().apply {
+            .setSeekForwardIncrementMs(gestureSettings.skipSeconds * 1000L).build().apply {
             setPlaybackSpeed(preferences.getInt("player_speed", 100).coerceIn(25, 400) / 100f)
             setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true)
             setHandleAudioBecomingNoisy(true)
-            if (authenticatedSource != null) setMediaSource(authenticatedSource.mediaSource(), startPosition)
-            else setMediaItem(MediaItem.fromUri(uri), startPosition)
+            setMediaItem(MediaItem.fromUri(uri), startPosition)
             prepare()
             playWhenReady = true
         }
@@ -832,7 +839,7 @@ private fun PlayerScreen(
     }
     fun seekTo(target: Long) {
         if (!player.isCurrentMediaItemSeekable || player.duration <= 0L) {
-            feedback("This stream cannot be skipped")
+            feedback("This video cannot be skipped")
             return
         }
         val position = target.coerceIn(0, player.duration - 1)
@@ -856,11 +863,7 @@ private fun PlayerScreen(
         locked = value
         hud = null
         showPlayerMenu = false
-        nativeView?.apply {
-            useController = !value
-            if (value) hideController() else showController()
-        }
-        controlsVisible = !value
+        if (value) controlsVisible = false else showOverlay()
         playerDebug(ctx, if (value) "Controls locked" else "Controls unlocked")
     }
     LaunchedEffect(hudRevision) {
@@ -872,18 +875,29 @@ private fun PlayerScreen(
             if (player.isPlaying) savePosition()
         }
     }
-    DisposableEffect(activity) {
-        if (activity != null && originalOrientation != null) {
-            if (!requestProScreen(activity, screenMode, originalOrientation)) {
-                screenMode = ProScreenMode.Auto
-                requestProScreen(activity, screenMode, originalOrientation)
-            }
-            playerDebug(ctx, "Initial screen " + screenMode.name)
+    val effectiveScreen = if (screenMode == ProScreenMode.Auto)
+        autoLuminaScreen(videoSize.width, videoSize.height, videoSize.pixelWidthHeightRatio,
+            videoSize.unappliedRotationDegrees + videoAngle) else screenMode
+    LaunchedEffect(activity, effectiveScreen, pip) {
+        if (!pip && activity != null && originalOrientation != null &&
+            requestProScreen(activity, effectiveScreen, originalOrientation)) {
+            playerDebug(ctx, "Screen mode ${screenMode.name} → ${effectiveScreen.name}")
         }
+    }
+    DisposableEffect(activity) {
         onDispose {
             if (activity != null && originalOrientation != null) {
                 runCatching { activity.requestedOrientation = originalOrientation }
             }
+        }
+    }
+    val toolsOpen = showPlayerMenu || showEq || showRotate || showProPlayback || showProSubtitle ||
+        showQueue || showPictureSound || showGestureSettings || showCustomize || showAudioTracks
+    LaunchedEffect(controlsVisible, controlsPulse, activelyPlaying, scrubbing, controls, toolsOpen, pip) {
+        if (controlsVisible && !toolsOpen && !scrubbing && !pip && (activelyPlaying || !controls.paused)) {
+            delay(controls.hideSeconds * 1000L)
+            controlsVisible = false
+            playerDebug(ctx, "Overlay auto-hidden")
         }
     }
     LaunchedEffect(pip, window) {
@@ -895,15 +909,16 @@ private fun PlayerScreen(
             showQueue = false
             showEq = false
             showPictureSound = false
-            showQuality = false
+            showCustomize = false
+            showAudioTracks = false
             showGestureSettings = false
             window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = originalBrightness } }
-            nativeView?.hideController()
+            controlsVisible = false
             hud = null
         }
     }
     fun enterPip() {
-        if (appLockEnabled || authenticatedSource != null) return
+        if (appLockEnabled) return
         if (activity == null || !ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
             feedback("Picture-in-picture is unavailable here")
             return
@@ -932,6 +947,7 @@ private fun PlayerScreen(
             override fun onAudioSessionIdChanged(id: Int) { eq.attach(id) }
             override fun onVideoSizeChanged(size: VideoSize) { videoSize = size }
             override fun onIsPlayingChanged(value: Boolean) {
+                activelyPlaying = value
                 if (!value) savePosition()
             }
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
@@ -940,7 +956,7 @@ private fun PlayerScreen(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     playerDebug(ctx, "Playback ready")
-                    playerScope.launch { proNetworkRememberPlayback(ctx, uri, incognito) }
+
                 }
                 if (playbackState == Player.STATE_ENDED) { savePosition(); onEnded() }
             }
@@ -981,6 +997,7 @@ private fun PlayerScreen(
                     canGesture = { gestureSettings.master && !locked && !playbackFailed && (activity as? MainActivity)?.inPlayerPip != true }
                     controllerVisible = { controlsVisible }
                     allowSingleTap = { gestureSettings.singleTap }
+                    onReveal = { showOverlay() }
                     pinchEnabled = { gestureSettings.pinch }
                     holdDelay = { if (gestureSettings.holdAction == ProGestureHold.Off) null else gestureSettings.holdMillis.toLong() }
                     var holdPlayback: androidx.media3.common.PlaybackParameters? = null
@@ -1007,10 +1024,10 @@ private fun PlayerScreen(
                     doubleTap = { x, width ->
                         val skip = gestureSettings.skipSeconds * 1000L
                         when {
-                            x < width * .40f -> if (gestureSettings.doubleSides) seekTo(player.currentPosition - skip) else if (gestureSettings.singleTap) showController()
-                            x > width * .60f -> if (gestureSettings.doubleSides) seekTo(player.currentPosition + skip) else if (gestureSettings.singleTap) showController()
+                            x < width * .40f -> if (gestureSettings.doubleSides) seekTo(player.currentPosition - skip) else if (gestureSettings.singleTap) showOverlay()
+                            x > width * .60f -> if (gestureSettings.doubleSides) seekTo(player.currentPosition + skip) else if (gestureSettings.singleTap) showOverlay()
                             gestureSettings.doubleCenter -> if (player.isPlaying) player.pause() else player.play()
-                            gestureSettings.singleTap -> showController()
+                            gestureSettings.singleTap -> showOverlay()
                         }
                     }
                     drag = { downX, _, dx, dy, width, height ->
@@ -1055,16 +1072,7 @@ private fun PlayerScreen(
                         axis = null
                     }
                     this.player = player
-                    setShowSubtitleButton(true)
-                    controllerShowTimeoutMs = overlayTimeout
-                    findViewById<androidx.media3.ui.DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress)?.apply {
-                        setPlayedColor(playerAccent.toArgb())
-                        setScrubberColor(android.graphics.Color.WHITE)
-                    }
-                    if (highContrast) findViewById<android.view.View>(androidx.media3.ui.R.id.exo_bottom_bar)?.setBackgroundColor(0xF0000000.toInt())
-                    setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility ->
-                        controlsVisible = visibility == android.view.View.VISIBLE
-                    })
+                    useController = false
                     nativeView = this
                     videoSurfaceView?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
                         post {
@@ -1079,12 +1087,27 @@ private fun PlayerScreen(
                 val selected = ProFrameMode.values().firstOrNull { it.name == fit } ?: ProFrameMode.Fit
                 val observedSize = videoSize
                 val observedAngle = videoAngle
-                host.useController = !pip && !locked
+                host.useController = false
                 val z = videoZoom; val x = zoomX; val y = zoomY
                 host.post { transformProVideo(host, observedSize, observedAngle, selected, z, x, y) }
             },
             modifier = if (pip || immersive) Modifier.fillMaxSize() else Modifier.fillMaxSize().safeDrawingPadding(),
         )
+        if (!pip && !locked && !playbackFailed && controlsVisible) {
+            if (gestureSettings.master && gestureSettings.singleTap) {
+                Box(Modifier.matchParentSize().clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null, onClickLabel = "Hide player controls",
+                ) { controlsVisible = false })
+            }
+            LuminaTransport(
+                player = player, skipSeconds = gestureSettings.skipSeconds, showTicks = controls.ticks,
+                modifier = Modifier.matchParentSize().safeDrawingPadding(),
+                accent = playerAccent, highContrast = highContrast,
+                compact = controls.compact, showTime = controls.time, showBuffered = controls.buffered,
+                onInteraction = ::showOverlay, onScrubbingChanged = { scrubbing = it },
+            )
+        }
         val overlay = hud
         if (overlay != null && !locked && !playbackFailed && !pip) {
             Surface(Modifier.align(Alignment.Center).padding(20.dp), shape = RoundedCornerShape(16.dp), color = Color(0xE61C211D), contentColor = Color.White) {
@@ -1105,9 +1128,12 @@ private fun PlayerScreen(
                     ActionMark(Mark.Lock, "Lock controls", Color.White) { setTouchLock(true) }
                     ActionMark(if (immersive) Mark.Collapse else Mark.Expand, if (immersive) "Exit fullscreen" else "Fullscreen", Color.White) { immersive = !immersive }
                     Box {
-                        ActionMark(Mark.More, "Playback options", Color.White) { showPlayerMenu = true }
+                        ActionMark(Mark.Settings, "Playback options", Color.White) { showOverlay(); showPlayerMenu = true }
                         DropdownMenu(expanded = showPlayerMenu, onDismissRequest = { showPlayerMenu = false },
                             modifier = Modifier.widthIn(min = 218.dp, max = 300.dp).heightIn(max = if (landscape) 260.dp else 450.dp)) {
+                            DropdownMenuItem(text = { Text("Customize controls") }, leadingIcon = {
+                                LuminaMark(Mark.Settings, MaterialTheme.colorScheme.primary)
+                            }, onClick = { showPlayerMenu = false; showCustomize = true })
                             Text("VIDEO FRAMING", modifier = Modifier.padding(start = 16.dp, top = 10.dp, bottom = 4.dp),
                                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             ProFrameMode.values().forEach { mode ->
@@ -1130,12 +1156,12 @@ private fun PlayerScreen(
                             DropdownMenuItem(text = { Text("Subtitle tools") }, leadingIcon = {
                                 LuminaMark(Mark.Captions, MaterialTheme.colorScheme.onSurfaceVariant)
                             }, onClick = { showPlayerMenu = false; showProSubtitle = true })
+                            DropdownMenuItem(text = { Text("Audio tracks") }, leadingIcon = {
+                                LuminaMark(Mark.Sound, MaterialTheme.colorScheme.onSurfaceVariant)
+                            }, onClick = { showPlayerMenu = false; showAudioTracks = true })
                             DropdownMenuItem(text = { Text("Brightness and volume") }, leadingIcon = {
                                 LuminaMark(Mark.Brightness, MaterialTheme.colorScheme.onSurfaceVariant)
                             }, onClick = { showPlayerMenu = false; showPictureSound = true })
-                            if (uri.scheme in setOf("http", "https") && proNetworkCanChooseQuality(player)) {
-                                DropdownMenuItem(text = { Text("Stream quality") }, onClick = { showPlayerMenu = false; showQuality = true })
-                            }
                             if (!incognito) DropdownMenuItem(text = { Text("Save frame as PNG") }, onClick = { showPlayerMenu = false; exports.saveFrame() })
                             if (!incognito && uri.scheme in setOf("content", "file")) DropdownMenuItem(text = { Text("Export MP4 clip") }, onClick = { showPlayerMenu = false; exports.openClip() })
                             if (queue.isNotEmpty()) {
@@ -1152,7 +1178,7 @@ private fun PlayerScreen(
                                         .onFailure { feedback("Could not save favorite") }
                                 }
                             })
-                            if (!appLockEnabled && authenticatedSource == null && ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+                            if (!appLockEnabled && ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
                                 DropdownMenuItem(text = { Text("Picture-in-picture") }, onClick = { showPlayerMenu = false; enterPip() })
                             }
                             DropdownMenuItem(text = { Text("Equalizer") }, leadingIcon = {
@@ -1161,8 +1187,7 @@ private fun PlayerScreen(
                             DropdownMenuItem(text = { Text("Gesture settings") }, leadingIcon = {
                                 LuminaMark(Mark.Settings, MaterialTheme.colorScheme.onSurfaceVariant)
                             }, onClick = { showPlayerMenu = false; showGestureSettings = true })
-                            if (!appLockEnabled && !incognito && (uri.scheme in setOf("content", "file") ||
-                                (uri.scheme in setOf("http", "https") && uri.encodedQuery == null && uri.userInfo == null))) {
+                            if (!appLockEnabled && !incognito) {
                                 DropdownMenuItem(text = { Text("Play audio in background") }, leadingIcon = {
                                 LuminaMark(Mark.Sound, MaterialTheme.colorScheme.onSurfaceVariant)
                             }, onClick = {
@@ -1176,17 +1201,18 @@ private fun PlayerScreen(
                 }
             }
         }
-        if (!pip && !locked && !controlsVisible && gestureSettings.master && !gestureSettings.singleTap) {
-            TextButton(onClick = { nativeView?.showController() }, modifier = Modifier.align(Alignment.TopEnd).safeDrawingPadding()) {
-                Text("Show controls", color = Color.White)
+        if (!pip && !locked && !controlsVisible && (!gestureSettings.master || !gestureSettings.singleTap)) {
+            Surface(Modifier.align(Alignment.TopEnd).safeDrawingPadding(), color = Color(0xB51B1D22),
+                shape = RoundedCornerShape(24.dp)) {
+                ActionMark(Mark.More, "Show controls", Color.White, ::showOverlay)
             }
         }
         if (locked && !pip) {
             Surface(
                 modifier = Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp),
-                color = Color(0xDB172019), contentColor = Color.White, shape = RoundedCornerShape(18.dp),
+                color = Color(0xDB172019), contentColor = Color.White, shape = RoundedCornerShape(24.dp),
             ) {
-                TextButton(onClick = { setTouchLock(false) }, colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) { Text("Unlock controls") }
+                ActionMark(Mark.Unlock, "Unlock controls", Color.White) { setTouchLock(false) }
             }
         }
         if (playbackFailed && !locked && !pip) {
@@ -1201,11 +1227,17 @@ private fun PlayerScreen(
                 }
             }
         }
-        ProSubtitleControls(player, showProSubtitle, { showProSubtitle = false }, Modifier.matchParentSize(),
-            mediaUri = uri, controlsAreVisible = controlsVisible, rememberTrack = !incognito)
+        CompositionLocalProvider(LocalLuminaRuler provides controls.ticks) {
+            ProSubtitleControls(player, showProSubtitle, { showProSubtitle = false }, Modifier.matchParentSize(),
+                mediaUri = uri, controlsAreVisible = controlsVisible, rememberTrack = !incognito)
+        }
     }
-    ProPlaybackControls(player, showProPlayback) { showProPlayback = false }
-    if (showQuality && !pip) ProNetworkQualityDialog(player) { showQuality = false }
+    CompositionLocalProvider(LocalLuminaRuler provides controls.ticks) {
+        ProPlaybackControls(player, showProPlayback) { showProPlayback = false }
+    }
+    if (showAudioTracks && !pip) LuminaAudioTracks(player) { showAudioTracks = false }
+    if (showCustomize && !pip) LuminaOverlayDialog(controls, { controls = it; preferences.saveLuminaControls(it) }) { showCustomize = false }
+    CompositionLocalProvider(LocalLuminaRuler provides controls.ticks) {
     if (showGestureSettings && !pip) ProGestureSettingsDialog(
         onDismiss = { showGestureSettings = false }, onApplied = { gestureSettings = it }, queueAvailable = queue.isNotEmpty(),
     )
@@ -1227,13 +1259,13 @@ private fun PlayerScreen(
         AlertDialog(onDismissRequest = { showPictureSound = false }, title = { Text("Brightness and volume") }, text = {
             Column {
                 Text("Screen brightness")
-                Slider(brightness, ::changeBrightness, valueRange = .05f..1f)
+                LuminaRulerSlider(brightness, ::changeBrightness, valueRange = .05f..1f)
                 TextButton(onClick = {
                     window?.let { it.attributes = it.attributes.apply { screenBrightness = originalBrightness } }
                     showPictureSound = false
                 }) { Text("Use system brightness") }
                 Text("Player volume")
-                Slider(gain, { gain = it; changeVolume(it) })
+                LuminaRulerSlider(gain, { gain = it; changeVolume(it) })
             }
         }, confirmButton = { TextButton(onClick = { showPictureSound = false }) { Text("Done") } })
     }
@@ -1246,4 +1278,5 @@ private fun PlayerScreen(
         } }, confirmButton = { TextButton(onClick = { showQueue = false }) { Text("Done") } },
     )
     if (showEq && !pip) LuminaEqualizerSheet(eq) { showEq = false }
+    }
 }

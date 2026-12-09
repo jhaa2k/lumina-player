@@ -180,7 +180,7 @@ internal fun ProGestureSettingsDialog(
                     )
                 }
                 Text("Hold threshold: " + state.holdMillis + " ms", style = MaterialTheme.typography.labelLarge)
-                Slider(
+                LuminaRulerSlider(
                     value = state.holdMillis.toFloat(),
                     onValueChange = {
                         val rounded = (it / 50f).roundToInt().coerceIn(7, 16) * 50
@@ -256,7 +256,7 @@ private fun ProGestureSwitch(
 private fun ProGestureSensitivity(label: String, value: Float, enabled: Boolean, onChange: (Float) -> Unit) {
     val labelWithValue = label + ": " + String.format(Locale.ROOT, "%.1f×", value)
     Text(labelWithValue, style = MaterialTheme.typography.labelLarge)
-    Slider(
+    LuminaRulerSlider(
         value = value,
         onValueChange = {
             val snapped = (it * 10f).roundToInt().coerceIn(5, 20) / 10f
