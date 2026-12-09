@@ -3,6 +3,7 @@ package com.lumina.player
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -34,7 +35,7 @@ internal fun luminaAccent(index: Int, dark: Boolean): Color = when (index) {
     1 -> if (dark) Color(0xFFD1BCFF) else Color(0xFF5B37AA)
     2 -> if (dark) Color(0xFF9CDAFF) else Color(0xFF14598B)
     3 -> if (dark) Color(0xFFFFD994) else Color(0xFF785111)
-    else -> if (dark) DarkColors.primary else LightColors.primary
+    else -> if (index < 0) Color(index) else if (dark) DarkColors.primary else LightColors.primary
 }
 
 @Composable
@@ -54,7 +55,9 @@ fun LuminaTheme(dark: Boolean, accent: Int = 0, content: @Composable () -> Unit)
     val hue = luminaAccent(accent, dark)
     MaterialTheme(
         colorScheme = if (accent == 0) base else base.copy(
-            primary = hue, onPrimary = if (dark) Color(0xFF141424) else Color.White,
+            primary = hue, onPrimary = if (hue.luminance() > .42f) Color.Black else Color.White,
+            secondaryContainer = androidx.compose.ui.graphics.lerp(base.surface, hue, .20f),
+            onSecondaryContainer = base.onSurface,
             primaryContainer = androidx.compose.ui.graphics.lerp(base.surface, hue, if (dark) .20f else .14f),
             onPrimaryContainer = if (dark) hue else base.onSurface,
             inversePrimary = luminaAccent(accent, !dark),

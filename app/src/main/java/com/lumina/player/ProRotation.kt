@@ -7,6 +7,7 @@ import android.view.TextureView
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -139,7 +140,7 @@ internal fun ProRotationDialog(
                 HorizontalDivider(Modifier.padding(vertical = 10.dp))
                 Text("Video angle", style = MaterialTheme.typography.titleMedium)
                 Text("Controls and subtitles stay upright.", style = MaterialTheme.typography.bodySmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (angle in listOf(0, 90, 180, 270)) {
                         FilterChip(selected = angle == videoAngle, onClick = { onAngle(angle) },
                             label = { Text("$angle°") }, modifier = Modifier.heightIn(min = 48.dp))

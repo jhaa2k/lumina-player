@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -134,7 +135,7 @@ internal fun ProGestureSettingsDialog(
                 ProGestureSwitch("Double-tap sides", "Skip back on the left or forward on the right.",
                     state.doubleSides, state.master) { setFlag("double_sides", it) }
                 Text("Skip interval", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     for (seconds in GestureSkipSeconds) FilterChip(
                         selected = state.skipSeconds == seconds,
                         enabled = state.master && state.doubleSides,
@@ -171,7 +172,7 @@ internal fun ProGestureSettingsDialog(
 
                 HorizontalDivider()
                 Text("Hold on the video", style = MaterialTheme.typography.titleSmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     for (hold in ProGestureHold.values()) FilterChip(
                         selected = state.holdAction == hold,
                         enabled = state.master,
