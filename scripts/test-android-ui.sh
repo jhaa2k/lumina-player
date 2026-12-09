@@ -126,16 +126,14 @@ adb shell input swipe "$((w * 2 / 3))" "$((h * 4 / 10))" "$((w * 2 / 3))" "$((h 
 wait_log 'Volume gesture'
 adb shell input swipe "$((w / 4))" "$((h / 2))" "$((w / 2))" "$((h / 2))" 400
 wait_log 'Gesture seek committed'
-adb shell input tap "$((w / 3))" "$((h / 2))"
-sleep .55
-capture_ui
+# Reveal at a gap in the transport, then press its central Play/Pause before auto-hide.
+# uiautomator waits for accessibility idle, which can exceed three seconds on CI.
+adb shell "input tap $((w / 4)) $((h / 2)); sleep 0.65; input tap $((w / 2)) $((h * 48 / 100))"
+find_label 'Play'
 node_center 'Seek timeline'
-pause=$(node_center 'Pause')
 lock=$(node_center 'Lock controls')
 gear=$(node_center 'Playback options')
 rotate=$(node_center 'Rotate video or screen')
-adb shell input tap $pause
-find_label 'Play'
 adb shell input tap $gear
 tap_label 'Customize controls'
 find_label 'Tick marks on sliders'
