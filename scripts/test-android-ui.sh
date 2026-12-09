@@ -156,7 +156,13 @@ rotate=$(node_center 'Rotate video or screen')
 adb shell input tap $gear
 tap_label 'Customize controls'
 find_label 'Tick marks on sliders'
+if node_center 'Seek timeline' >/dev/null 2>&1; then echo 'Transport was exposed behind the modal' >&2; exit 1; fi
+tap_label 'Pop-ups'
+find_label 'Panel opacity · 92%'
+find_label 'Video backdrop blur · 0 dp'
+adb exec-out screencap -p > dist/screenshots/05-popup-controls.png
 tap_label 'Done'
+find_label 'Seek timeline'
 adb shell input tap $lock
 wait_log 'Controls locked'
 tap_label 'Unlock controls'
