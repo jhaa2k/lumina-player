@@ -16,8 +16,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -41,7 +39,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalConfiguration
@@ -516,6 +513,85 @@ private enum class VideoFit(val title: String, val resize: Int) {
     Stretch("Stretch", AspectRatioFrameLayout.RESIZE_MODE_FILL),
 }
 
+/**
+ * Watch touches before dispatching them to Media3. Drags in the video body take
+ * over only after touch slop, so taps on native controls still work normally.
+ */
+private class GesturePlayerView(context: Context) : PlayerView(context) {
+    var canGesture: () -> Boolean = { false }
+    var controllerVisible: () -> Boolean = { true }
+    var drag: (Float, Float, Float, Float, Int, Int) -> Unit = { _, _, _, _, _, _ -> }
+    var finish: (Boolean) -> Unit = {}
+    var doubleTap: (Float, Int) -> Unit = { _, _ -> }
+
+    private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+    private var downX = 0f
+    private var downY = 0f
+    private var eligible = false
+    private var trackingTaps = false
+    private var dragging = false
+    private val tapDetector = android.view.GestureDetector(context, object : android.view.GestureDetector.SimpleOnGestureListener() {
+        override fun onDown(e: android.view.MotionEvent): Boolean = true
+        override fun onSingleTapConfirmed(e: android.view.MotionEvent): Boolean {
+            if (canGesture()) showController()
+            return true
+        }
+        override fun onDoubleTap(e: android.view.MotionEvent): Boolean {
+            if (canGesture()) doubleTap(e.x, width)
+            return true
+        }
+    })
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        when (event.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                downX = event.x; downY = event.y
+                eligible = canGesture() && downY > height * .14f && downY < height * .78f
+                trackingTaps = eligible && !controllerVisible()
+                dragging = false
+                if (trackingTaps) return tapDetector.onTouchEvent(event)
+                val handled = super.dispatchTouchEvent(event)
+                return eligible || handled
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                val dx = event.x - downX
+                val dy = event.y - downY
+                if (eligible && !dragging && maxOf(kotlin.math.abs(dx), kotlin.math.abs(dy)) > slop) {
+                    val cancel = android.view.MotionEvent.obtain(event)
+                    cancel.action = android.view.MotionEvent.ACTION_CANCEL
+                    if (trackingTaps) tapDetector.onTouchEvent(cancel) else super.dispatchTouchEvent(cancel)
+                    cancel.recycle()
+                    dragging = true
+                }
+                if (dragging) {
+                    drag(downX, downY, dx, dy, width, height)
+                    return true
+                }
+            }
+            android.view.MotionEvent.ACTION_POINTER_DOWN -> {
+                if (dragging) { finish(false); dragging = false }
+                eligible = false
+                if (trackingTaps) {
+                    val cancel = android.view.MotionEvent.obtain(event)
+                    cancel.action = android.view.MotionEvent.ACTION_CANCEL
+                    tapDetector.onTouchEvent(cancel)
+                    cancel.recycle()
+                }
+            }
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                if (dragging) {
+                    finish(event.actionMasked == android.view.MotionEvent.ACTION_UP)
+                    dragging = false
+                    eligible = false
+                    trackingTaps = false
+                    return true
+                }
+            }
+        }
+        return if (trackingTaps) tapDetector.onTouchEvent(event) else super.dispatchTouchEvent(event)
+    }
+}
+
 private enum class SwipeAxis { Seek, Brightness, Volume }
 private data class PlaybackHud(val label: String, val value: Float? = null)
 
@@ -677,7 +753,51 @@ private fun PlayerScreen(uri: Uri, title: String, startPosition: Long, onPositio
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
             factory = {
-                PlayerView(it).apply {
+                GesturePlayerView(it).apply {
+                    var axis: SwipeAxis? = null
+                    var initialPosition = 0L
+                    var initialLevel = 0f
+                    var pendingSeek: Long? = null
+                    canGesture = { gestures && !locked && !playbackFailed }
+                    controllerVisible = { controlsVisible }
+                    doubleTap = { x, width ->
+                        when {
+                            x < width * .42f -> seekTo(player.currentPosition - 10_000L)
+                            x > width * .58f -> seekTo(player.currentPosition + 10_000L)
+                            else -> showController()
+                        }
+                    }
+                    drag = { downX, _, dx, dy, width, height ->
+                        if (axis == null) {
+                            axis = if (kotlin.math.abs(dx) > kotlin.math.abs(dy)) SwipeAxis.Seek
+                                   else if (downX < width / 2f) SwipeAxis.Brightness else SwipeAxis.Volume
+                            initialPosition = player.currentPosition
+                            initialLevel = if (axis == SwipeAxis.Brightness) brightness else player.volume
+                        }
+                        when (axis) {
+                            SwipeAxis.Brightness -> changeBrightness(initialLevel - dy / height.coerceAtLeast(1) * 1.65f)
+                            SwipeAxis.Volume -> changeVolume(initialLevel - dy / height.coerceAtLeast(1) * 1.65f)
+                            SwipeAxis.Seek -> {
+                                val duration = player.duration
+                                if (duration > 0 && player.isCurrentMediaItemSeekable) {
+                                    val span = (duration / 3).coerceIn(30_000L, 180_000L)
+                                    val target = (initialPosition + (span * dx / width.coerceAtLeast(1)).toLong()).coerceIn(0, duration - 1)
+                                    pendingSeek = target
+                                    feedback("${fmt(target)} / ${fmt(duration)}", target.toFloat() / duration)
+                                } else feedback("This stream cannot be skipped")
+                            }
+                            null -> Unit
+                        }
+                    }
+                    finish = { commit ->
+                        if (commit) {
+                            pendingSeek?.let { seekTo(it) }
+                            if (axis == SwipeAxis.Brightness) playerDebug(ctx, "Brightness gesture")
+                            if (axis == SwipeAxis.Volume) playerDebug(ctx, "Volume gesture")
+                        } else hud = null
+                        pendingSeek = null
+                        axis = null
+                    }
                     this.player = player
                     setShowSubtitleButton(true)
                     controllerShowTimeoutMs = 3000
@@ -690,68 +810,6 @@ private fun PlayerScreen(uri: Uri, title: String, startPosition: Long, onPositio
             update = { it.resizeMode = VideoFit.values().firstOrNull { mode -> mode.name == fit }?.resize ?: VideoFit.Fit.resize },
             modifier = Modifier.fillMaxSize().safeDrawingPadding(),
         )
-        if (!controlsVisible && !locked && !playbackFailed) {
-            val tapLayer = Modifier.fillMaxSize().safeDrawingPadding().pointerInput(player, gestures) {
-                detectTapGestures(
-                    onTap = { nativeView?.showController() },
-                    onDoubleTap = if (!gestures) null else ({ point: Offset ->
-                        val delta = when {
-                            point.x < size.width * .42f -> -10_000L
-                            point.x > size.width * .58f -> 10_000L
-                            else -> 0L
-                        }
-                        if (delta == 0L) nativeView?.showController() else seekTo(player.currentPosition + delta)
-                    }),
-                )
-            }
-            Box(if (!gestures) tapLayer else tapLayer.pointerInput(player, window) {
-                var axis: SwipeAxis? = null
-                var left = false
-                var dx = 0f
-                var dy = 0f
-                var initialPosition = 0L
-                var initialLevel = 0f
-                var pendingSeek: Long? = null
-                detectDragGestures(
-                    onDragStart = { point ->
-                        axis = null
-                        pendingSeek = null
-                        left = point.x < size.width / 2f
-                        dx = 0f; dy = 0f
-                        initialPosition = player.currentPosition
-                    },
-                    onDragCancel = { pendingSeek = null; hud = null },
-                    onDragEnd = {
-                        pendingSeek?.let { seekTo(it) }
-                        if (axis == SwipeAxis.Brightness) playerDebug(ctx, "Brightness gesture")
-                        if (axis == SwipeAxis.Volume) playerDebug(ctx, "Volume gesture")
-                        axis = null
-                        pendingSeek = null
-                    },
-                ) { change, drag ->
-                    change.consume()
-                    dx += drag.x; dy += drag.y
-                    if (axis == null) {
-                        axis = if (kotlin.math.abs(dx) > kotlin.math.abs(dy)) SwipeAxis.Seek else if (left) SwipeAxis.Brightness else SwipeAxis.Volume
-                        initialLevel = if (axis == SwipeAxis.Brightness) brightness else player.volume
-                    }
-                    when (axis) {
-                        SwipeAxis.Brightness -> changeBrightness(initialLevel - dy / size.height.coerceAtLeast(1) * 1.65f)
-                        SwipeAxis.Volume -> changeVolume(initialLevel - dy / size.height.coerceAtLeast(1) * 1.65f)
-                        SwipeAxis.Seek -> {
-                            val duration = player.duration
-                            if (duration > 0 && player.isCurrentMediaItemSeekable) {
-                                val span = (duration / 3).coerceIn(30_000L, 180_000L)
-                                val target = (initialPosition + (span * dx / size.width.coerceAtLeast(1)).toLong()).coerceIn(0, duration - 1)
-                                pendingSeek = target
-                                feedback("${fmt(target)} / ${fmt(duration)}", target.toFloat() / duration)
-                            } else feedback("This stream cannot be skipped")
-                        }
-                        null -> Unit
-                    }
-                }
-            }) {}
-        }
         val overlay = hud
         if (overlay != null && !locked && !playbackFailed) {
             Surface(Modifier.align(Alignment.Center).padding(20.dp), shape = RoundedCornerShape(16.dp), color = Color(0xE61C211D), contentColor = Color.White) {
