@@ -29,10 +29,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      - uses: android-actions/setup-android@v3
       - name: Prepare Android SDK and fonts
         run: |
-          sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
+          if [[ ! -f "$sdk_root/platforms/android-34/android.jar" || ! -x "$sdk_root/build-tools/34.0.0/apksigner" || ! -x "$sdk_root/build-tools/34.0.0/aapt" ]]; then
+            "$sdk_root/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk_root" 'platforms;android-34' 'build-tools;34.0.0'
+          fi
+          test -f "$sdk_root/platforms/android-34/android.jar"
+          test -x "$sdk_root/build-tools/34.0.0/apksigner"
+          test -x "$sdk_root/build-tools/34.0.0/aapt"
           bash scripts/get-fonts.sh
       - name: Build debug APK and run unit tests
         if: env.IS_RELEASE != 'true'
