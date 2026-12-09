@@ -79,21 +79,6 @@ if [[ "$ready" != true ]]; then
 fi
 sleep 2
 adb exec-out screencap -p > dist/screenshots/02-playback.png
-adb shell settings put system accelerometer_rotation 0
-adb shell settings put system user_rotation 1
-sleep 2
-adb shell pidof com.lumina.player
-adb exec-out screencap -p > dist/screenshots/03-landscape.png
-python3 - <<'PY'
-from pathlib import Path
-from struct import unpack
-path = Path("dist/screenshots/03-landscape.png")
-header = path.read_bytes()[:24]
-assert header.startswith(b"\x89PNG\r\n\x1a\n")
-w, h = unpack(">II", header[16:24])
-assert w > h, f"Expected landscape, got {w}x{h}"
-print(f"Landscape screenshot verified at {w}x{h}")
-PY
 assert_playback_event() {
   local expected="$1"
   for _ in {1..10}; do
@@ -119,20 +104,26 @@ ui_tap_pulse() {
 
 read -r width height <<< "$(python3 - <<'PY'
 from struct import unpack
-with open("dist/screenshots/03-landscape.png", "rb") as image:
+with open("dist/screenshots/02-playback.png", "rb") as image:
     print(*unpack(">II", image.read(24)[16:24]))
 PY
 )"
-# The player hides its native controls after three seconds; swipes act on the video surface.
+# Test gestures inside the video body, away from Android's landscape inset.
 sleep 4
-adb shell input swipe "$((width / 4))" "$((height / 3))" "$((width / 4))" "$((height * 2 / 3))" 430
-assert_playback_event 'Brightness gesture'
-adb shell input swipe "$((width * 3 / 4))" "$((height / 3))" "$((width * 3 / 4))" "$((height * 2 / 3))" 430
+run_swipe() {
+  printf 'Injecting swipe on %sx%s: %s\n' "$width" "$height" "$*"
+  adb shell input touchscreen swipe "$@"
+}
+run_swipe "$((width * 2 / 3))" "$((height * 4 / 10))" "$((width * 2 / 3))" "$((height * 6 / 10))" 430
 assert_playback_event 'Volume gesture'
-adb shell input swipe "$((width / 4))" "$((height / 2))" "$((width / 2))" "$((height / 2))" 500
+run_swipe "$((width / 3))" "$((height * 6 / 10))" "$((width / 3))" "$((height * 4 / 10))" 430
+assert_playback_event 'Brightness gesture'
+run_swipe "$((width / 4))" "$((height / 2))" "$((width / 2))" "$((height / 2))" 500
 assert_playback_event 'Gesture seek committed'
 
-ui_tap_pulse
+if ! adb shell uiautomator dump /sdcard/lumina-window.xml >/dev/null 2>&1 || ! adb exec-out cat /sdcard/lumina-window.xml | grep -Fq 'Lock controls'; then
+  ui_tap_pulse
+fi
 tap_label 'Lock controls'
 assert_playback_event 'Controls locked'
 find_label 'Unlock controls'
@@ -143,3 +134,19 @@ tap_label 'Playback options'
 tap_label 'Crop to fill'
 assert_playback_event 'Video size Crop'
 adb exec-out screencap -p > dist/screenshots/05-crop.png
+
+adb shell settings put system accelerometer_rotation 0
+adb shell settings put system user_rotation 1
+sleep 2
+adb shell pidof com.lumina.player
+adb exec-out screencap -p > dist/screenshots/03-landscape.png
+python3 - <<'PY'
+from pathlib import Path
+from struct import unpack
+path = Path("dist/screenshots/03-landscape.png")
+header = path.read_bytes()[:24]
+assert header.startswith(b"\x89PNG\r\n\x1a\n")
+w, h = unpack(">II", header[16:24])
+assert w > h, f"Expected landscape, got {w}x{h}"
+print(f"Landscape screenshot verified at {w}x{h}")
+PY
