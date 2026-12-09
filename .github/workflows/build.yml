@@ -1,0 +1,110 @@
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and verify APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      IS_RELEASE: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Prepare Android SDK and fonts
+        run: |
+          sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
+          bash scripts/get-fonts.sh
+      - name: Build debug APK and run unit tests
+        if: env.IS_RELEASE != 'true'
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Build signed release APK and run unit tests
+        if: env.IS_RELEASE == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for key in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [[ -z "${!key}" ]]; then
+              echo "::error::Missing repository secret: $key. Release builds require the permanent signing key."
+              exit 1
+            fi
+          done
+          umask 077
+          export KEYSTORE_PATH="$RUNNER_TEMP/lumina-release.jks"
+          trap 'rm -f "$KEYSTORE_PATH"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          unset KEYSTORE_BASE64
+          gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease
+      - name: Verify APK metadata and signature
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          if [[ "$IS_RELEASE" == true ]]; then
+            cp app/build/outputs/apk/release/app-release.apk dist/lumina-player.apk
+          else
+            cp app/build/outputs/apk/debug/app-debug.apk dist/lumina-player-debug.apk
+          fi
+          tools="$ANDROID_HOME/build-tools/34.0.0"
+          "$tools/apksigner" verify --verbose --print-certs dist/*.apk
+          "$tools/aapt" dump badging dist/*.apk > "$RUNNER_TEMP/lumina-badging.txt"
+          grep -F "package: name='com.lumina.player'" "$RUNNER_TEMP/lumina-badging.txt"
+          grep -Fx "sdkVersion:'26'" "$RUNNER_TEMP/lumina-badging.txt"
+          if [[ "$IS_RELEASE" == true ]]; then
+            version=$(sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p" "$RUNNER_TEMP/lumina-badging.txt")
+            if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match APK version v$version."
+              exit 1
+            fi
+          fi
+          (cd dist && sha256sum ./*.apk > SHA256SUMS.txt)
+      - name: Upload verified APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: lumina-player-apk
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish tagged release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: lumina-player-apk
+          path: dist
+      - name: Publish the verified APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum --check SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" dist/lumina-player.apk dist/SHA256SUMS.txt --verify-tag --generate-notes
