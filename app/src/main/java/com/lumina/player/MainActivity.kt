@@ -73,6 +73,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+    internal var playbackTouches: ((android.view.MotionEvent, (android.view.MotionEvent) -> Boolean) -> Boolean)? = null
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        val router = playbackTouches ?: return super.dispatchTouchEvent(event)
+        return router(event) { forwarded -> super.dispatchTouchEvent(forwarded) }
+    }
+
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -542,25 +549,29 @@ private class GesturePlayerView(context: Context) : PlayerView(context) {
         }
     })
 
-    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+    fun routeTouch(event: android.view.MotionEvent, forward: (android.view.MotionEvent) -> Boolean): Boolean {
+        val origin = IntArray(2)
+        getLocationOnScreen(origin)
+        val x = event.rawX - origin[0]
+        val y = event.rawY - origin[1]
         when (event.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> {
-                downX = event.x; downY = event.y
-                eligible = canGesture() && downY > height * .14f && downY < height * .78f
+                downX = x; downY = y
+                eligible = canGesture() && width > 0 && downX in 0f..width.toFloat() && downY > height * .14f && downY < height * .78f
                 playerDebug(context, "Video touch ${downX.toInt()},${downY.toInt()} in ${width}x${height}; gestures=$eligible")
                 trackingTaps = eligible && !controllerVisible()
                 dragging = false
                 if (trackingTaps) return tapDetector.onTouchEvent(event)
-                val handled = super.dispatchTouchEvent(event)
+                val handled = forward(event)
                 return eligible || handled
             }
             android.view.MotionEvent.ACTION_MOVE -> {
-                val dx = event.x - downX
-                val dy = event.y - downY
+                val dx = x - downX
+                val dy = y - downY
                 if (eligible && !dragging && maxOf(kotlin.math.abs(dx), kotlin.math.abs(dy)) > slop) {
                     val cancel = android.view.MotionEvent.obtain(event)
                     cancel.action = android.view.MotionEvent.ACTION_CANCEL
-                    if (trackingTaps) tapDetector.onTouchEvent(cancel) else super.dispatchTouchEvent(cancel)
+                    if (trackingTaps) tapDetector.onTouchEvent(cancel) else forward(cancel)
                     cancel.recycle()
                     dragging = true
                 }
@@ -589,7 +600,7 @@ private class GesturePlayerView(context: Context) : PlayerView(context) {
                 }
             }
         }
-        return if (trackingTaps) tapDetector.onTouchEvent(event) else super.dispatchTouchEvent(event)
+        return if (trackingTaps) tapDetector.onTouchEvent(event) else forward(event)
     }
 }
 
@@ -748,6 +759,7 @@ private fun PlayerScreen(uri: Uri, title: String, startPosition: Long, onPositio
         player.addListener(l)
         lifecycle?.addObserver(observer)
         onDispose {
+            (activity as? MainActivity)?.playbackTouches = null
             lifecycle?.removeObserver(observer)
             savePosition()
             player.removeListener(l)
@@ -813,6 +825,7 @@ private fun PlayerScreen(uri: Uri, title: String, startPosition: Long, onPositio
                         controlsVisible = visibility == android.view.View.VISIBLE
                     })
                     nativeView = this
+                    (activity as? MainActivity)?.playbackTouches = ::routeTouch
                 }
             },
             update = { it.resizeMode = VideoFit.values().firstOrNull { mode -> mode.name == fit }?.resize ?: VideoFit.Fit.resize },
