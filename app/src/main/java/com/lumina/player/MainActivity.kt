@@ -547,6 +547,7 @@ private class GesturePlayerView(context: Context) : PlayerView(context) {
             android.view.MotionEvent.ACTION_DOWN -> {
                 downX = event.x; downY = event.y
                 eligible = canGesture() && downY > height * .14f && downY < height * .78f
+                playerDebug(context, "Video touch ${downX.toInt()},${downY.toInt()} in ${width}x${height}; gestures=$eligible")
                 trackingTaps = eligible && !controllerVisible()
                 dragging = false
                 if (trackingTaps) return tapDetector.onTouchEvent(event)
@@ -661,8 +662,11 @@ private fun PlayerScreen(uri: Uri, title: String, startPosition: Long, onPositio
         playerDebug(ctx, "Gesture seek committed")
     }
     fun changeBrightness(value: Float) {
-        brightness = value.coerceIn(.05f, 1f)
-        window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = brightness } }
+        val next = value.coerceIn(.05f, 1f)
+        if (kotlin.math.abs(brightness - next) >= .01f) {
+            brightness = next
+            window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = next } }
+        }
         feedback("Brightness ${(brightness * 100).toInt()}%", brightness)
     }
     fun changeVolume(value: Float) {
@@ -732,7 +736,10 @@ private fun PlayerScreen(uri: Uri, title: String, startPosition: Long, onPositio
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) playerDebug(ctx, "Playback ready")
             }
-            override fun onPlayerError(error: androidx.media3.common.PlaybackException) { playbackFailed = true }
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                playerDebug(ctx, "Player error: ${error.errorCodeName}")
+                playbackFailed = true
+            }
         }
         val lifecycle = activity?.lifecycle
         val observer = LifecycleEventObserver { _, event ->
@@ -771,6 +778,7 @@ private fun PlayerScreen(uri: Uri, title: String, startPosition: Long, onPositio
                         if (axis == null) {
                             axis = if (kotlin.math.abs(dx) > kotlin.math.abs(dy)) SwipeAxis.Seek
                                    else if (downX < width / 2f) SwipeAxis.Brightness else SwipeAxis.Volume
+                            playerDebug(ctx, "Drag began: $axis")
                             initialPosition = player.currentPosition
                             initialLevel = if (axis == SwipeAxis.Brightness) brightness else player.volume
                         }
