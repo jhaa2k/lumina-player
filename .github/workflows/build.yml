@@ -2,7 +2,7 @@ name: Android APK
 
 on:
   push:
-    branches: [main, upgrade/lumina-pro, upgrade/lumina-pro-next, upgrade/lumina-pro-privacy]
+    branches: [main, upgrade/lumina-pro, upgrade/lumina-pro-next, upgrade/lumina-pro-privacy, qa/lumina-pro-e2e]
     tags: ['v*']
   pull_request:
     branches: [main]
@@ -112,7 +112,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           emulator-boot-timeout: 260
           disable-animations: true
-          script: bash scripts/test-android-ui.sh
+          script: if [ "$GITHUB_REF_NAME" = qa/lumina-pro-e2e ]; then bash scripts/test-android-pro-e2e.sh; else bash scripts/test-android-ui.sh; fi
       - name: Upload verified APK
         uses: actions/upload-artifact@v4
         with:
