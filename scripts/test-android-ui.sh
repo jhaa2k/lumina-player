@@ -126,6 +126,7 @@ if ! adb shell uiautomator dump /sdcard/lumina-window.xml >/dev/null 2>&1 || ! a
 fi
 lock_center=$(find_label 'Lock controls')
 menu_center=$(node_center 'Playback options')
+rotate_center=$(node_center 'Rotate video or screen')
 read -r lock_x lock_y <<< "$lock_center"
 read -r menu_x menu_y <<< "$menu_center"
 adb shell input tap "$lock_x" "$lock_y"
@@ -140,18 +141,13 @@ tap_label 'Crop to fill'
 assert_playback_event 'Video size Crop'
 adb exec-out screencap -p > dist/screenshots/05-crop.png
 
-open_player_control() {
-  local label="$1"
-  # Always reopen the transient overlay through the actual player surface.
-  for _ in {1..2}; do
-    adb shell uiautomator dump /sdcard/lumina-window.xml >/dev/null 2>&1 || true
-    adb exec-out cat /sdcard/lumina-window.xml > "$fixture/window.xml"
-    if node_center "$label" >/dev/null 2>&1; then break; fi
-    ui_tap_pulse
-  done
-  tap_label "$label"
-}
-open_player_control 'Rotate video or screen'
+# The toolbar positions were captured before locking, while it was visible.
+# Open its rotation button promptly rather than waiting for a second UI dump.
+read -r rotate_x rotate_y <<< "$rotate_center"
+sleep 4
+adb shell input tap "$((width / 3))" "$((height / 2))"
+sleep 0.7
+adb shell input tap "$rotate_x" "$rotate_y"
 tap_label '90°'
 assert_playback_event 'Manual angle 90'
 assert_playback_event 'Applied video texture angle 90'
