@@ -445,7 +445,7 @@ internal fun LuminaSubtitleAppearance(style: ProSubtitleStyle, onStyle: (ProSubt
                 AndroidView(factory = { SubtitleView(it) }, update = { preview ->
                     preview.setStyle(style.captionStyle())
                     preview.setFractionalTextSize((.15f * style.scale / 100f).coerceIn(.075f, .30f))
-                    preview.setCues(listOf(Cue.Builder().setText("Lumina • Subtitle preview").build()))
+                    preview.setCues(listOf(Cue.Builder().setText("Lumina • Subtitle preview").setTextAlignment(when (style.align) { "Left" -> Layout.Alignment.ALIGN_NORMAL; "Right" -> Layout.Alignment.ALIGN_OPPOSITE; else -> Layout.Alignment.ALIGN_CENTER }).setSize(.90f).build()))
                 }, modifier = Modifier.fillMaxWidth().height(100.dp).background(Color(0xFF29352E)))
                 ProSubtitleOptions("Font", style.font, proSubtitleFonts) { onStyle(style.copy(font = it)) }
                 ProSubtitleOptions("Text color", style.color, proSubtitleColors) { onStyle(style.copy(color = it)) }

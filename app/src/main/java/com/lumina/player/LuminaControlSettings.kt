@@ -86,7 +86,7 @@ internal fun LuminaOverlaySettings(
     Text("Backdrop blur · ${options.blur} dp")
     if (android.os.Build.VERSION.SDK_INT >= 31) {
         LuminaRulerSlider(options.blur.toFloat(), { onChange(options.copy(blur = it.toInt())) }, valueRange = 0f..24f)
-        Text("Experimental, low-resolution video backdrop. Off in private or locked sessions.", style = MaterialTheme.typography.bodySmall)
+        Text("Experimental, low-resolution video backdrop. Off in private or locked sessions and high-contrast mode.", style = MaterialTheme.typography.bodySmall)
     } else Text("Backdrop blur requires Android 12+. Transparency still works.", style = MaterialTheme.typography.bodySmall)
     Text("Player accent")
     val accentLabels = listOf("App theme", "Violet", "Ocean", "Amber", "Custom")
@@ -103,7 +103,7 @@ internal fun LuminaOverlaySettings(
     Text("Quick launch shortcut 1")
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         luminaQuickOptions.forEach { label ->
-            FilterChip(options.quick == label, { onChange(options.copy(quick = label)) }, { Text(label) })
+            FilterChip(options.quick == label, { onChange(options.copy(quick = label, quick2 = if (options.quick2 == label) "Off" else options.quick2)) }, { Text(label) })
         }
     }
     Text("Quick launch shortcut 2")
