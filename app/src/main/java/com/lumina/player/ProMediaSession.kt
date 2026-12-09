@@ -76,6 +76,7 @@ class ProMediaSessionService : MediaSessionService() {
     private val local = LocalBinder()
     private val models = MutableStateFlow<ProAudioState?>(null)
     internal val status: StateFlow<ProAudioState?> get() = models
+    private lateinit var equalizer: LuminaEqSession
     private lateinit var engine: ExoPlayer
     private lateinit var mediaSession: MediaSession
     private var current: ProAudioRequest? = null
@@ -110,6 +111,8 @@ class ProMediaSessionService : MediaSessionService() {
     }
 
     private val listener = object : Player.Listener {
+        override fun onAudioSessionIdChanged(audioSessionId: Int) { equalizer.attach(audioSessionId) }
+
         override fun onEvents(player: Player, events: Player.Events) {
             if (current == null) return
             if (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) && player.playbackState == Player.STATE_ENDED) {
@@ -142,6 +145,7 @@ class ProMediaSessionService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        equalizer = LuminaEqSession(this)
         engine = ExoPlayer.Builder(this).build().apply {
             setAudioAttributes(
                 AudioAttributes.Builder()
@@ -154,6 +158,7 @@ class ProMediaSessionService : MediaSessionService() {
             setWakeMode(C.WAKE_MODE_LOCAL)
             addListener(listener)
         }
+        equalizer.attach(engine.audioSessionId)
         val openApp = PendingIntent.getActivity(
             this,
             1,
@@ -336,6 +341,7 @@ class ProMediaSessionService : MediaSessionService() {
         handler.removeCallbacks(timerTick)
         if (::engine.isInitialized) engine.removeListener(listener)
         if (::mediaSession.isInitialized) mediaSession.release()
+        if (::equalizer.isInitialized) equalizer.close()
         if (::engine.isInitialized) engine.release()
         super.onDestroy()
     }

@@ -1,0 +1,234 @@
+package com.lumina.player
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.media.audiofx.Equalizer
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import kotlin.math.ln
+import kotlin.math.roundToInt
+
+internal const val LuminaEqPrefs = "lumina_equalizer_v1"
+internal const val LuminaEqPresetKey = "preset"
+internal const val LuminaEqEnabledKey = "enabled"
+internal fun luminaEqGainKey(index: Int) = "gain_$index"
+
+private val frequencies = listOf(60, 230, 910, 3600, 14000)
+private const val customPreset = "Custom"
+private val curves = linkedMapOf(
+    "Flat" to listOf(0, 0, 0, 0, 0),
+    "Bass" to listOf(6, 3, 0, -1, -2),
+    "Voice" to listOf(-4, -1, 3, 4, -2),
+    "Cinema" to listOf(4, 1, -1, 3, 2),
+    "Night" to listOf(-5, -2, 1, 2, -3),
+)
+internal val luminaEqPresetNames: Set<String> = curves.keys + customPreset
+
+internal data class LuminaEqProfile(
+    val enabled: Boolean = false,
+    val preset: String = "Flat",
+    val gains: List<Int> = List(frequencies.size) { 0 },
+)
+
+private fun readEqProfile(prefs: SharedPreferences): LuminaEqProfile {
+    val preset = runCatching { prefs.getString(LuminaEqPresetKey, "Flat") }.getOrNull()
+        ?.takeIf { it in luminaEqPresetNames } ?: "Flat"
+    return LuminaEqProfile(
+        enabled = runCatching { prefs.getBoolean(LuminaEqEnabledKey, false) }.getOrDefault(false),
+        preset = preset,
+        gains = curves[preset] ?: frequencies.indices.map { index ->
+            runCatching { prefs.getInt(luminaEqGainKey(index), 0) }.getOrDefault(0).coerceIn(-10, 10)
+        },
+    )
+}
+
+private fun writeEqProfile(prefs: SharedPreferences, profile: LuminaEqProfile, resetCustom: Boolean = false) {
+    val editor = prefs.edit().putBoolean(LuminaEqEnabledKey, profile.enabled)
+        .putString(LuminaEqPresetKey, profile.preset)
+    if (profile.preset == customPreset || resetCustom) profile.gains.forEachIndexed { index, level ->
+        editor.putInt(luminaEqGainKey(index), level.coerceIn(-10, 10))
+    }
+    editor.apply()
+}
+
+// Use an octave/log scale rather than assuming every phone's audio effect has the same bands.
+internal fun luminaEqMillibels(gains: List<Int>, hz: Double): Int {
+    if (hz <= frequencies.first()) return gains.first() * 100
+    if (hz >= frequencies.last()) return gains.last() * 100
+    val right = frequencies.indexOfFirst { hz <= it }
+    val from = frequencies[right - 1].toDouble()
+    val to = frequencies[right].toDouble()
+    val progress = ln(hz / from) / ln(to / from)
+    return ((gains[right - 1] + (gains[right] - gains[right - 1]) * progress) * 100).roundToInt()
+}
+
+internal enum class LuminaEqStatus { Waiting, Available, Unsupported }
+
+/** Main-thread owner. Use one instance for each engine; never attach to global session 0. */
+internal class LuminaEqSession(context: Context) : AutoCloseable {
+    private val prefs = context.applicationContext.getSharedPreferences(LuminaEqPrefs, Context.MODE_PRIVATE)
+    private var effect: Equalizer? = null
+    private var sessionId = 0
+    private var closed = false
+    var status by mutableStateOf(LuminaEqStatus.Waiting)
+        private set
+    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        if (!closed && sessionId > 0) update(readEqProfile(prefs), retry = true)
+    }
+
+    init { prefs.registerOnSharedPreferenceChangeListener(listener) }
+
+    fun attach(id: Int) {
+        if (closed || (id == sessionId && effect != null)) return
+        disposeEffect()
+        sessionId = id
+        status = LuminaEqStatus.Waiting
+        if (id > 0) update(readEqProfile(prefs), retry = true)
+    }
+
+    fun preview(profile: LuminaEqProfile) {
+        if (!closed && sessionId > 0) update(profile, retry = false)
+    }
+
+    private fun update(profile: LuminaEqProfile, retry: Boolean) {
+        val device = effect ?: if (retry) {
+            runCatching { Equalizer(0, sessionId) }.getOrNull()?.also { effect = it }
+        } else null
+        if (device == null) {
+            status = LuminaEqStatus.Unsupported
+            return
+        }
+        val applied = runCatching {
+            check(device.hasControl())
+            check(device.numberOfBands > 0)
+            if (profile.enabled) {
+                val range = device.bandLevelRange
+                for (index in 0 until device.numberOfBands.toInt()) {
+                    val band = index.toShort()
+                    val level = luminaEqMillibels(profile.gains, device.getCenterFreq(band) / 1000.0)
+                    device.setBandLevel(band, level.coerceIn(range[0].toInt(), range[1].toInt()).toShort())
+                }
+            }
+            check(device.setEnabled(profile.enabled) == 0)
+        }.isSuccess
+        status = if (applied) LuminaEqStatus.Available else LuminaEqStatus.Unsupported
+        if (!applied) disposeEffect()
+    }
+
+    private fun disposeEffect() {
+        effect?.let { runCatching { it.release() } }
+        effect = null
+    }
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        prefs.unregisterOnSharedPreferenceChangeListener(listener)
+        disposeEffect()
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+internal fun LuminaEqualizerSheet(session: LuminaEqSession? = null, onClose: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences(LuminaEqPrefs, Context.MODE_PRIVATE) }
+    var profile by remember(prefs) { mutableStateOf(readEqProfile(prefs)) }
+    var pending by remember(prefs) { mutableStateOf(false) }
+    fun commit(value: LuminaEqProfile, resetCustom: Boolean = false) {
+        pending = false
+        profile = value
+        writeEqProfile(prefs, value, resetCustom)
+    }
+    // If a drag ends by Back, surface dismissal, or player recreation, don't lose the edit.
+    val latestProfile by rememberUpdatedState(profile)
+    val latestPending by rememberUpdatedState(pending)
+    DisposableEffect(prefs) { onDispose { if (latestPending) writeEqProfile(prefs, latestProfile) } }
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(start = 24.dp, end = 24.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Equalizer", style = MaterialTheme.typography.headlineSmall)
+            Text(
+                when (session?.status) {
+                    LuminaEqStatus.Available -> "Applies live to this video. Your profile is saved."
+                    LuminaEqStatus.Unsupported -> "This device or audio output doesn't expose an equalizer for this stream. Profile changes are saved."
+                    else -> "Your profile applies when a compatible audio session starts."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Enable equalizer", Modifier.weight(1f))
+                Switch(
+                    checked = profile.enabled,
+                    onCheckedChange = { commit(profile.copy(enabled = it)) },
+                    modifier = Modifier.semantics { contentDescription = "Enable equalizer" },
+                )
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((name, values) in curves) {
+                    FilterChip(
+                        selected = profile.preset == name,
+                        onClick = { commit(profile.copy(preset = name, gains = values)) },
+                        label = { Text(name) },
+                    )
+                }
+                FilterChip(
+                    selected = profile.preset == customPreset,
+                    onClick = {
+                        commit(profile.copy(
+                            preset = customPreset,
+                            gains = frequencies.indices.map { index ->
+                                runCatching { prefs.getInt(luminaEqGainKey(index), 0) }
+                                    .getOrDefault(0).coerceIn(-10, 10)
+                            },
+                        ))
+                    },
+                    label = { Text(customPreset) },
+                )
+            }
+            for ((index, frequency) in frequencies.withIndex()) {
+                val label = when (index) { 3 -> "3.6 kHz"; 4 -> "14 kHz"; else -> "$frequency Hz" }
+                val level = profile.gains[index]
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(label, style = MaterialTheme.typography.labelLarge)
+                    Text("${if (level > 0) "+" else ""}$level dB", style = MaterialTheme.typography.labelLarge)
+                }
+                Slider(
+                    value = level.toFloat(),
+                    onValueChange = { f ->
+                        profile = profile.copy(
+                            preset = customPreset,
+                            gains = profile.gains.toMutableList().apply { this[index] = f.roundToInt() },
+                        )
+                        pending = true
+                        session?.preview(profile)
+                    },
+                    onValueChangeFinished = { commit(profile) },
+                    valueRange = -10f..10f,
+                    steps = 19,
+                    modifier = Modifier.semantics { contentDescription = "$label gain" },
+                )
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = {
+                    val reset = profile.copy(preset = "Flat", gains = curves.getValue("Flat"))
+                    commit(reset, resetCustom = true)
+                }) { Text("Reset bands") }
+                FilledTonalButton(onClick = onClose) { Text("Done") }
+            }
+        }
+    }
+}
+

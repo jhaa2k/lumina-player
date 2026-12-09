@@ -1,0 +1,146 @@
+package com.lumina.player
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+
+internal enum class Mark {
+    Play, Pause, File, Folder, Link, Settings, Search, Back, Expand, Collapse,
+    Sound, Mute, Lock, Unlock, More, Rotate, Grid, List, ChevronRight, ChevronDown,
+    SkipBack, SkipForward, SeekBack, SeekForward, Captions, Brightness, Equalizer,
+    Queue, Download, Check, Close, Plus, Heart, Clock, PictureInPicture, Sort, Reset
+}
+
+/** Vector strokes in a 24-unit square; decorative because actionable icons have a labeled target. */
+@Composable
+internal fun LuminaMark(mark: Mark, tint: Color, modifier: Modifier = Modifier.size(22.dp)) {
+    Canvas(modifier) {
+        val u = this.size.minDimension / 24f
+        val origin = Offset((this.size.width - 24f * u) / 2f, (this.size.height - 24f * u) / 2f)
+        val outline = Stroke(width = 1.55f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        fun pt(x: Int, y: Int) = origin + Offset(x * u, y * u)
+        fun path(vararg coords: Int, closed: Boolean = false) {
+            val shape = Path().apply {
+                val first = pt(coords[0], coords[1])
+                moveTo(first.x, first.y)
+                for (i in 2 until coords.size step 2) {
+                    val p = pt(coords[i], coords[i + 1])
+                    lineTo(p.x, p.y)
+                }
+                if (closed) close()
+            }
+            drawPath(shape, tint, style = outline)
+        }
+        fun circle(x: Int, y: Int, r: Int) {
+            drawCircle(tint, r * u, pt(x, y), style = outline)
+        }
+        fun dot(x: Int, y: Int) {
+            drawCircle(tint, 1.1f * u, pt(x, y))
+        }
+        fun box(x: Int, y: Int, w: Int, h: Int, r: Int = 2) {
+            drawRoundRect(tint, pt(x, y), Size(w * u, h * u), CornerRadius(r * u), style = outline)
+        }
+        fun arc(x: Int, y: Int, w: Int, h: Int, start: Float, sweep: Float) {
+            drawArc(tint, start, sweep, false, pt(x, y), Size(w * u, h * u), style = outline)
+        }
+        fun speaker() {
+            path(4,9, 8,9, 13,5, 13,19, 8,15, 4,15, closed = true)
+        }
+        when (mark) {
+            Mark.Play -> path(8,5, 19,12, 8,19, closed = true)
+            Mark.Pause -> { path(9,5, 9,19); path(15,5, 15,19) }
+            Mark.File -> { path(6,3, 14,3, 19,8, 19,21, 6,21, closed = true); path(14,3, 14,8, 19,8) }
+            Mark.Folder -> { path(3,19, 3,6, 9,6, 11,8, 21,8, 21,19, closed = true); path(5,11, 19,11) }
+            Mark.Link -> {
+                arc(3,9,9,9,35f,220f); arc(12,6,9,9,215f,220f)
+                path(9,15, 15,9)
+            }
+            Mark.Settings -> {
+                path(10,3, 14,3, 15,6, 17,7, 20,7, 22,11, 20,13, 20,15, 21,17, 18,20, 15,19, 13,20, 12,22, 8,21, 8,18, 6,17, 3,17, 2,13, 4,11, 4,9, 3,7, 6,4, 8,5, 10,3)
+                circle(12,12,3)
+            }
+            Mark.Search -> { circle(10,10,5); path(14,14, 20,20) }
+            Mark.Back -> { path(11,5, 4,12, 11,19); path(4,12, 20,12) }
+            Mark.Expand -> {
+                path(4,9, 4,4, 9,4); path(15,4, 20,4, 20,9)
+                path(20,15, 20,20, 15,20); path(9,20, 4,20, 4,15)
+            }
+            Mark.Collapse -> {
+                path(4,9, 9,9, 9,4); path(15,4, 15,9, 20,9)
+                path(20,15, 15,15, 15,20); path(9,20, 9,15, 4,15)
+            }
+            Mark.Sound -> { speaker(); arc(11,8,9,8,-65f,130f); arc(10,5,13,14,-61f,122f) }
+            Mark.Mute -> { speaker(); path(17,10, 21,14); path(21,10, 17,14) }
+            Mark.Lock, Mark.Unlock -> {
+                box(5,10,14,10)
+                arc(8,4,8,8,180f,180f)
+                path(16,8, 16,10); if (mark == Mark.Lock) path(8,8, 8,10)
+                path(12,14, 12,16)
+            }
+            Mark.More -> { dot(6,12); dot(12,12); dot(18,12) }
+            Mark.Rotate -> { arc(4,4,16,16,-65f,287f); path(4,4, 4,10, 10,10) }
+            Mark.Grid -> { box(4,4,6,6,1); box(14,4,6,6,1); box(4,14,6,6,1); box(14,14,6,6,1) }
+            Mark.List -> for (y in 6..18 step 6) { dot(5,y); path(9,y, 20,y) }
+            Mark.ChevronRight -> path(9,5, 16,12, 9,19)
+            Mark.ChevronDown -> path(5,9, 12,16, 19,9)
+            Mark.SkipBack -> { path(6,6, 6,18); path(17,6, 8,12, 17,18, closed = true) }
+            Mark.SkipForward -> { path(18,6, 18,18); path(7,6, 16,12, 7,18, closed = true) }
+            Mark.SeekBack, Mark.Reset -> { arc(4,5,16,16,205f,288f); path(4,4, 4,10, 10,10) }
+            Mark.SeekForward -> { arc(4,5,16,16,-24f,288f); path(20,4, 20,10, 14,10) }
+            Mark.Captions -> { box(3,5,18,14); path(6,12, 10,12); path(13,12, 18,12); path(6,15, 14,15); path(17,15, 18,15) }
+            Mark.Brightness -> {
+                circle(12,12,4)
+                path(12,2, 12,4); path(12,20, 12,22); path(2,12, 4,12); path(20,12, 22,12)
+                path(5,5, 6,6); path(18,18, 19,19); path(5,19, 6,18); path(18,6, 19,5)
+            }
+            Mark.Equalizer -> {
+                for ((x, y) in listOf(5 to 9, 12 to 15, 19 to 8)) {
+                    path(x,4, x,y-2); path(x,y+2, x,20); path(x-2,y, x+2,y)
+                }
+            }
+            Mark.Queue -> { path(4,6, 19,6); path(4,11, 15,11); path(4,16, 11,16); path(15,14, 20,17, 15,20, closed = true) }
+            Mark.Download -> { path(12,4, 12,15); path(8,11, 12,15, 16,11); path(5,16, 5,20, 19,20, 19,16) }
+            Mark.Check -> path(5,12, 10,17, 19,7)
+            Mark.Close -> { path(6,6, 18,18); path(6,18, 18,6) }
+            Mark.Plus -> { path(12,5, 12,19); path(5,12, 19,12) }
+            Mark.Heart -> {
+                fun Path.curve(x1: Int, y1: Int, x2: Int, y2: Int, x: Int, y: Int) {
+                    val a = pt(x1, y1); val b = pt(x2, y2); val c = pt(x, y)
+                    cubicTo(a.x, a.y, b.x, b.y, c.x, c.y)
+                }
+                val heart = Path().apply {
+                    val start = pt(12,20)
+                    moveTo(start.x, start.y)
+                    curve(7,16, 3,13, 3,9); curve(3,4, 9,3, 12,8)
+                    curve(15,3, 21,4, 21,9); curve(21,13, 17,16, 12,20)
+                    close()
+                }
+                drawPath(heart, tint, style = outline)
+            }
+            Mark.Clock -> { circle(12,12,8); path(12,7, 12,12, 16,14) }
+            Mark.PictureInPicture -> { box(3,5,18,14); box(12,11,6,5,1) }
+            Mark.Sort -> { path(4,6, 17,6); path(4,12, 13,12); path(4,18, 9,18); path(18,10, 18,19); path(15,16, 18,19, 21,16) }
+        }
+    }
+}
+
+@Composable
+internal fun ActionMark(mark: Mark, label: String, tint: Color, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(48.dp).semantics { contentDescription = label }) {
+        LuminaMark(mark, tint)
+    }
+}
+

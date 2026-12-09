@@ -20,7 +20,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 internal enum class ProScreenMode(val label: String, val request: Int?) {
-    Auto("Auto (system)", null),
+    Auto("Auto (system)", ActivityInfo.SCREEN_ORIENTATION_FULL_USER),
     Portrait("Portrait", ActivityInfo.SCREEN_ORIENTATION_PORTRAIT),
     LandscapeLeft("Landscape left", ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE),
     LandscapeRight("Landscape right", ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE),
@@ -43,7 +43,7 @@ internal fun canRequestScreenMode(activity: ComponentActivity?): Boolean =
 internal fun requestProScreen(activity: ComponentActivity, mode: ProScreenMode, original: Int): Boolean {
     if (mode != ProScreenMode.Auto && !canRequestScreenMode(activity)) return false
     return runCatching {
-        activity.requestedOrientation = mode.request ?: original
+        activity.requestedOrientation = if (mode == ProScreenMode.Auto && !canRequestScreenMode(activity)) original else mode.request ?: original
     }.isSuccess
 }
 

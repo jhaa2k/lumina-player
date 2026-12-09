@@ -15,7 +15,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,9 +37,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -148,6 +146,7 @@ private fun App(external: Uri?, backgroundAudio: ProBackgroundAudio, appLock: Pr
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("lumina", 0) }
     var mode by remember { mutableIntStateOf(prefs.getInt("theme", 0).coerceIn(0, 2)) }
+    var accent by remember { mutableIntStateOf(prefs.getInt("appearance_accent", 0)) }
     val dark = when (mode) { 1 -> false; 2 -> true; else -> isSystemInDarkTheme() }
     var playingUri by remember { mutableStateOf<String?>(null) }
     var playingTitle by rememberSaveable { mutableStateOf("Video") }
@@ -210,7 +209,7 @@ private fun App(external: Uri?, backgroundAudio: ProBackgroundAudio, appLock: Pr
             }
         }
     }
-    LuminaTheme(dark) {
+    LuminaTheme(dark, accent) {
         val uri = playingUri?.let(Uri::parse)
         if (uri != null) key(uri, sessionNonce) {
             val immutableTitle = playingTitle
@@ -246,6 +245,10 @@ private fun App(external: Uri?, backgroundAudio: ProBackgroundAudio, appLock: Pr
                 mode = it
                 prefs.edit().putInt("theme", it).apply()
             }, onCollections = { showCollections = true }, incognito = privateSession,
+                onAppearance = {
+                    mode = prefs.getInt("theme", 0).coerceIn(0, 2)
+                    accent = prefs.getInt("appearance_accent", 0).coerceIn(0, 3)
+                },
                 onWebDavPlay = { item ->
                     playbackQueue = emptyList()
                     queueIndex = -1
@@ -299,78 +302,10 @@ private enum class VideoOrder(val label: String) {
     Recent("Newest"), Name("A to Z"), Longest("Longest")
 }
 
-private enum class Mark { Play, File, Link, Settings, Search, Back, Expand, Collapse, Sound, Lock, More, Rotate }
-
-@Composable
-private fun LuminaMark(mark: Mark, tint: Color, modifier: Modifier = Modifier.size(20.dp)) {
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        val stroke = w * 0.075f
-        fun line(x1: Float, y1: Float, x2: Float, y2: Float) = drawLine(tint, Offset(w*x1,h*y1), Offset(w*x2,h*y2), stroke, androidx.compose.ui.graphics.StrokeCap.Round)
-        when (mark) {
-            Mark.Play -> drawPath(Path().apply {
-                moveTo(w * .29f, h * .16f); lineTo(w * .84f, h * .50f); lineTo(w * .29f, h * .84f); close()
-            }, tint)
-            Mark.File -> {
-                line(.10f,.72f,.10f,.29f); line(.10f,.29f,.39f,.29f); line(.39f,.29f,.49f,.39f)
-                line(.49f,.39f,.89f,.39f); line(.89f,.39f,.89f,.72f); line(.89f,.72f,.10f,.72f)
-            }
-            Mark.Link -> {
-                line(.29f,.55f,.23f,.62f); line(.23f,.62f,.23f,.76f); line(.23f,.76f,.37f,.76f)
-                line(.37f,.76f,.51f,.62f); line(.40f,.60f,.60f,.40f)
-                line(.49f,.38f,.63f,.24f); line(.63f,.24f,.77f,.24f); line(.77f,.24f,.77f,.38f); line(.77f,.38f,.71f,.45f)
-            }
-            Mark.Settings -> {
-                line(.17f,.28f,.83f,.28f); line(.17f,.50f,.83f,.50f); line(.17f,.72f,.83f,.72f)
-                drawCircle(tint, w*.095f, Offset(w*.35f,h*.28f))
-                drawCircle(tint, w*.095f, Offset(w*.66f,h*.50f))
-                drawCircle(tint, w*.095f, Offset(w*.42f,h*.72f))
-            }
-            Mark.Search -> {
-                drawCircle(tint, w*.23f, Offset(w*.42f,h*.42f), style = Stroke(stroke))
-                line(.60f,.60f,.82f,.82f)
-            }
-            Mark.Back -> {
-                line(.24f,.50f,.82f,.50f); line(.24f,.50f,.47f,.27f); line(.24f,.50f,.47f,.73f)
-            }
-            Mark.Expand, Mark.Collapse -> {
-                val a = if (mark == Mark.Expand) .18f else .37f
-                val b = if (mark == Mark.Expand) .39f else .17f
-                line(a,b,a,a); line(a,a,b,a); line(1-a,b,1-a,a); line(1-a,a,1-b,a)
-                line(a,1-b,a,1-a); line(a,1-a,b,1-a); line(1-a,1-b,1-a,1-a); line(1-a,1-a,1-b,1-a)
-            }
-            Mark.Lock -> {
-                line(.27f,.47f,.27f,.82f); line(.27f,.82f,.73f,.82f); line(.73f,.82f,.73f,.47f); line(.73f,.47f,.27f,.47f)
-                line(.37f,.47f,.37f,.29f); line(.37f,.29f,.50f,.19f); line(.50f,.19f,.63f,.29f); line(.63f,.29f,.63f,.47f)
-            }
-            Mark.More -> {
-                for (x in listOf(.20f, .50f, .80f)) drawCircle(tint, w*.066f, Offset(w*x,h*.50f))
-            }
-            Mark.Rotate -> {
-                drawArc(tint, 28f, 280f, false, Offset(w*.19f,h*.19f),
-                    androidx.compose.ui.geometry.Size(w*.62f,h*.62f), style = Stroke(stroke))
-                line(.78f,.27f,.78f,.06f)
-                line(.78f,.27f,.55f,.27f)
-            }
-            Mark.Sound -> {
-                line(.24f,.34f,.24f,.66f); line(.50f,.19f,.50f,.81f); line(.76f,.30f,.76f,.70f)
-            }
-        }
-    }
-}
-
-@Composable
-private fun ActionMark(mark: Mark, label: String, tint: Color, onClick: () -> Unit) {
-    IconButton(onClick, modifier = Modifier.size(48.dp).semantics { contentDescription = label }) {
-        LuminaMark(mark, tint)
-    }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgroundAudio, appLock: ProAppLockControls, setMode: (Int) -> Unit,
-                    onCollections: () -> Unit, incognito: Boolean, onIncognito: () -> Unit,
+                    onCollections: () -> Unit, incognito: Boolean, onIncognito: () -> Unit, onAppearance: () -> Unit,
                     onWebDavPlay: (ProWebDavPlayback) -> Unit,
                     play: (Uri, String, Long) -> Unit) {
     val ctx = LocalContext.current
@@ -384,13 +319,14 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
     val preferences = remember { ctx.getSharedPreferences("lumina", 0) }
     var grid by rememberSaveable { mutableStateOf(preferences.getBoolean("library_grid", false)) }
     var folder by rememberSaveable { mutableStateOf<String?>(null) }
-    var orderName by rememberSaveable { mutableStateOf(VideoOrder.Recent.name) }
+    fun sortDefault() = VideoOrder.values().firstOrNull { it.name == preferences.getString("library_sort", "Recent") } ?: VideoOrder.Recent
+    var orderName by rememberSaveable { mutableStateOf(sortDefault().name) }
+    var showFolderLabels by remember { mutableStateOf(preferences.getBoolean("library_show_folder", true)) }
+    var thumbnails by remember { mutableStateOf(preferences.getBoolean("library_thumbnails", true)) }
     var showTheme by remember { mutableStateOf(false) }
     var showSort by remember { mutableStateOf(false) }
     var showFolders by remember { mutableStateOf(false) }
     var showUrl by remember { mutableStateOf(false) }
-    var showLibraryDefaults by remember { mutableStateOf(false) }
-    var showSettingsBackup by remember { mutableStateOf(false) }
     var showScopedFolders by remember { mutableStateOf(false) }
     var showDownloads by remember { mutableStateOf(false) }
     var showWebDav by remember { mutableStateOf(false) }
@@ -422,7 +358,11 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
     }
     val folders = remember(videos) { videos.map { it.folder }.distinct().sortedBy { it.lowercase(Locale.ROOT) } }
     val filtered = remember(videos, query, folder, orderName) {
-        val matches = videos.filter { (folder == null || it.folder == folder) && it.name.contains(query.trim(), ignoreCase = true) }
+        val search = query.trim()
+        val matches = videos.filter {
+            (folder == null || it.folder == folder) &&
+                (it.name.contains(search, ignoreCase = true) || it.folder.contains(search, ignoreCase = true))
+        }
         when (VideoOrder.valueOf(orderName)) {
             VideoOrder.Recent -> matches
             VideoOrder.Name -> matches.sortedBy { it.name.lowercase(Locale.ROOT) }
@@ -430,7 +370,22 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
         }
     }
 
-    Box(Modifier.fillMaxSize().background(colors.background).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+    if (showTheme) LuminaSettingsScreen(
+        prefs = preferences, mode = mode, setMode = setMode,
+        grid = grid, setGrid = { grid = it; preferences.edit().putBoolean("library_grid", it).apply() },
+        incognito = incognito, onIncognito = onIncognito, appLockEnabled = appLock.enabled,
+        toggleLock = { if (appLock.enabled) appLock.requestDisable() else appLock.requestEnable() },
+        lockNow = { appLock.lockNow() },
+        onFolders = { showScopedFolders = true }, onScan = { refresh++ }, canScan = granted,
+        onChanged = {
+            onAppearance()
+            grid = preferences.getBoolean("library_grid", false)
+            orderName = sortDefault().name
+            showFolderLabels = preferences.getBoolean("library_show_folder", true)
+            thumbnails = preferences.getBoolean("library_thumbnails", true)
+        },
+        onBack = { showTheme = false },
+    ) else Box(Modifier.fillMaxSize().background(colors.background).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
         LazyVerticalGrid(
             columns = if (grid) GridCells.Adaptive(148.dp) else GridCells.Fixed(1),
             modifier = Modifier.widthIn(max = 960.dp).fillMaxSize(),
@@ -444,33 +399,7 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
                         LuminaMark(Mark.Play, colors.onPrimary, Modifier.size(23.dp))
                     }
                     Text("Lumina", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    Box {
-                        ActionMark(Mark.Settings, "Library settings", colors.onSurface) { showTheme = true }
-                        DropdownMenu(expanded = showTheme, onDismissRequest = { showTheme = false }) {
-                            listOf("System appearance", "Light appearance", "Dark appearance").forEachIndexed { index, label ->
-                                DropdownMenuItem(text = { Text(if (mode == index) "$label •" else label) }, onClick = { setMode(index); showTheme = false })
-                            }
-                            HorizontalDivider()
-                            DropdownMenuItem(
-                                text = { Text(if (grid) "Use compact list" else "Use thumbnail grid") },
-                                onClick = { grid = !grid; preferences.edit().putBoolean("library_grid", grid).apply(); showTheme = false },
-                            )
-                            DropdownMenuItem(text = { Text("Playback defaults") }, onClick = { showTheme = false; showLibraryDefaults = true })
-                            DropdownMenuItem(text = { Text(if (appLock.enabled) "Turn off app lock" else "Set up app lock") }, onClick = {
-                                showTheme = false
-                                if (appLock.enabled) appLock.requestDisable() else appLock.requestEnable()
-                            })
-                            if (appLock.enabled) DropdownMenuItem(text = { Text("Lock app now") }, onClick = {
-                                showTheme = false
-                                appLock.lockNow()
-                            })
-                            DropdownMenuItem(text = { Text("Settings backup and reset") }, onClick = { showTheme = false; showSettingsBackup = true })
-                            DropdownMenuItem(text = { Text(if (incognito) "Turn off incognito" else "Start incognito") }, onClick = { showTheme = false; onIncognito() })
-                            if (granted) {
-                                DropdownMenuItem(text = { Text("Rescan device videos") }, onClick = { refresh++; showTheme = false })
-                            }
-                        }
-                    }
+                    ActionMark(Mark.Settings, "Library settings", colors.onSurface) { showTheme = true }
                 }
             }
             item(key = "hero", span = { GridItemSpan(maxLineSpan) }) {
@@ -511,8 +440,8 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
             }
             item(key = "folders-downloads", span = { GridItemSpan(maxLineSpan) }) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SourceTile("Browse folders", Mark.File, Modifier.weight(1f)) { showScopedFolders = true }
-                    if (!incognito) SourceTile("Downloads", Mark.Link, Modifier.weight(1f)) { showDownloads = true }
+                    SourceTile("Browse folders", Mark.Folder, Modifier.weight(1f)) { showScopedFolders = true }
+                    if (!incognito) SourceTile("Downloads", Mark.Download, Modifier.weight(1f)) { showDownloads = true }
                 }
             }
             item(key = "collections", span = { GridItemSpan(maxLineSpan) }) {
@@ -561,12 +490,13 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
                         modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = colors.surface)) {
                         if (grid) {
-                            VideoArtwork(v)
+                            if (thumbnails) VideoArtwork(v)
                             VideoLabel(v, Modifier.padding(10.dp))
                         } else {
                             Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                VideoArtwork(v, Modifier.width(96.dp).clip(RoundedCornerShape(10.dp)))
-                                VideoLabel(v, Modifier.weight(1f).padding(end = 8.dp), showFolder = true)
+                                if (thumbnails) VideoArtwork(v, Modifier.width(96.dp).clip(RoundedCornerShape(10.dp)))
+                                else LuminaMark(Mark.File, colors.onSurfaceVariant)
+                                VideoLabel(v, Modifier.weight(1f).padding(end = 8.dp), showFolder = showFolderLabels)
                             }
                         }
                     }
@@ -587,16 +517,12 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
         }
     }
     if (showUrl) ProNetworkDialog({ showUrl = false }) { uri -> showUrl = false; play(uri, "Network stream", 0) }
-    if (showLibraryDefaults) ProLibraryDefaults(preferences) { showLibraryDefaults = false }
     if (showScopedFolders) ProFoldersPanel(onOpen = { uri, title, from -> showScopedFolders = false; play(uri, title, from) },
         onDismiss = { showScopedFolders = false })
     if (showWebDav) ProWebDavPanel(onDismiss = { showWebDav = false }, onPlay = { showWebDav = false; onWebDavPlay(it) })
     if (showDownloads) ProDownloadDialog(onDismiss = { showDownloads = false },
         onPlay = { uri, title -> showDownloads = false; play(uri, title, 0) })
-    if (showSettingsBackup) ProSettingsDialog(onDismiss = { showSettingsBackup = false }, onApplied = {
-        setMode(preferences.getInt("theme", 0).coerceIn(0, 2))
-        grid = preferences.getBoolean("library_grid", false)
-    })
+
 }
 
 private fun displayVideoName(ctx: Context, uri: Uri): String = runCatching {
@@ -661,31 +587,6 @@ private fun VideoArtwork(v: Video, modifier: Modifier = Modifier.fillMaxWidth())
         Text(fmt(v.durationMs), modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(RoundedCornerShape(7.dp))
             .background(Color.Black.copy(alpha = .75f)).padding(horizontal = 6.dp, vertical = 3.dp), color = Color.White, style = MaterialTheme.typography.labelSmall)
     }
-}
-
-@Composable
-private fun ProLibraryDefaults(preferences: android.content.SharedPreferences, onDismiss: () -> Unit) {
-    var mode by remember { mutableStateOf(preferences.getString("pro_resume_mode", "Last")) }
-    var next by remember { mutableStateOf(preferences.getBoolean("pro_autonext", true)) }
-    var rememberAngle by remember { mutableStateOf(preferences.getBoolean("pro_remember_angle", true)) }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Playback defaults") }, text = {
-        Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-            listOf("Last" to "Resume last position", "Start" to "Start from beginning", "Ask" to "Ask when opening").forEach { (value, label) ->
-                TextButton(onClick = { mode = value; preferences.edit().putString("pro_resume_mode", value).apply() }) {
-                    Text(if (mode == value) "✓ $label" else label)
-                }
-            }
-            HorizontalDivider()
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Auto-play next in playlist", Modifier.weight(1f))
-                Switch(next, { next = it; preferences.edit().putBoolean("pro_autonext", it).apply() })
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Remember video angle per item", Modifier.weight(1f))
-                Switch(rememberAngle, { rememberAngle = it; preferences.edit().putBoolean("pro_remember_angle", it).apply() })
-            }
-        }
-    }, confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } })
 }
 
 /**
@@ -881,8 +782,13 @@ private fun PlayerScreen(
     var showQueue by remember { mutableStateOf(false) }
     var showPictureSound by remember { mutableStateOf(false) }
     var showQuality by remember { mutableStateOf(false) }
-    var screenMode by rememberSaveable { mutableStateOf(ProScreenMode.Auto) }
+    var screenMode by rememberSaveable { mutableStateOf(ProScreenMode.values().firstOrNull {
+        it != ProScreenMode.Locked && it.name == preferences.getString("screen_default", "Auto")
+    } ?: ProScreenMode.Auto) }
     val originalOrientation = remember(activity) { activity?.requestedOrientation }
+    val overlayTimeout = preferences.getInt("overlay_seconds", 3).coerceIn(2, 8) * 1000
+    val highContrast = preferences.getBoolean("overlay_contrast", false)
+    val playerAccent = luminaAccent(preferences.getInt("appearance_accent", 0), dark = true)
     val saveAngle = !incognito && preferences.getBoolean("pro_remember_angle", true)
     val angleKey = remember(uri) { rotationKey(uri) }
     var videoAngle by rememberSaveable(uri.toString()) { mutableIntStateOf(if (saveAngle) preferences.getInt(angleKey, 0).takeIf { it in listOf(0,90,180,270) } ?: 0 else 0) }
@@ -902,7 +808,10 @@ private fun PlayerScreen(
     }
     val publishPosition by rememberUpdatedState(onPosition)
     val player = remember(uri) {
-        proNetworkConfigure(ExoPlayer.Builder(ctx), ctx, uri).build().apply {
+        proNetworkConfigure(ExoPlayer.Builder(ctx)
+            .setSeekBackIncrementMs(gestureSettings.skipSeconds * 1000L)
+            .setSeekForwardIncrementMs(gestureSettings.skipSeconds * 1000L), ctx, uri).build().apply {
+            setPlaybackSpeed(preferences.getInt("player_speed", 100).coerceIn(25, 400) / 100f)
             setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true)
             setHandleAudioBecomingNoisy(true)
             if (authenticatedSource != null) setMediaSource(authenticatedSource.mediaSource(), startPosition)
@@ -913,10 +822,7 @@ private fun PlayerScreen(
     }
     val exports = rememberProExportControls(player, texture = { nativeView?.videoSurfaceView as? android.view.TextureView },
         enabled = !incognito && !pip)
-    var session by remember { mutableIntStateOf(player.audioSessionId) }
-    val eq = remember(session) {
-        if (session != 0) runCatching { android.media.audiofx.Equalizer(0, session).apply { enabled = true } }.getOrNull() else null
-    }
+    val eq = remember(player) { LuminaEqSession(ctx) }
     fun feedback(label: String, progress: Float? = null) {
         hud = PlaybackHud(label, progress)
         hudRevision++
@@ -967,6 +873,13 @@ private fun PlayerScreen(
         }
     }
     DisposableEffect(activity) {
+        if (activity != null && originalOrientation != null) {
+            if (!requestProScreen(activity, screenMode, originalOrientation)) {
+                screenMode = ProScreenMode.Auto
+                requestProScreen(activity, screenMode, originalOrientation)
+            }
+            playerDebug(ctx, "Initial screen " + screenMode.name)
+        }
         onDispose {
             if (activity != null && originalOrientation != null) {
                 runCatching { activity.requestedOrientation = originalOrientation }
@@ -1016,7 +929,7 @@ private fun PlayerScreen(
     }
     DisposableEffect(player) {
         val l = object : Player.Listener {
-            override fun onAudioSessionIdChanged(id: Int) { session = id }
+            override fun onAudioSessionIdChanged(id: Int) { eq.attach(id) }
             override fun onVideoSizeChanged(size: VideoSize) { videoSize = size }
             override fun onIsPlayingChanged(value: Boolean) {
                 if (!value) savePosition()
@@ -1044,16 +957,17 @@ private fun PlayerScreen(
             }
         }
         player.addListener(l)
+        eq.attach(player.audioSessionId)
         lifecycle?.addObserver(observer)
         onDispose {
             (activity as? MainActivity)?.playbackTouches = null
             lifecycle?.removeObserver(observer)
             savePosition()
             player.removeListener(l)
+            eq.close()
             player.release()
         }
     }
-    DisposableEffect(eq) { onDispose { eq?.release() } }
     BackHandler { if (locked) setTouchLock(false) else onBack() }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -1142,7 +1056,12 @@ private fun PlayerScreen(
                     }
                     this.player = player
                     setShowSubtitleButton(true)
-                    controllerShowTimeoutMs = 3000
+                    controllerShowTimeoutMs = overlayTimeout
+                    findViewById<androidx.media3.ui.DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress)?.apply {
+                        setPlayedColor(playerAccent.toArgb())
+                        setScrubberColor(android.graphics.Color.WHITE)
+                    }
+                    if (highContrast) findViewById<android.view.View>(androidx.media3.ui.R.id.exo_bottom_bar)?.setBackgroundColor(0xF0000000.toInt())
                     setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility ->
                         controlsVisible = visibility == android.view.View.VISIBLE
                     })
@@ -1164,7 +1083,7 @@ private fun PlayerScreen(
                 val z = videoZoom; val x = zoomX; val y = zoomY
                 host.post { transformProVideo(host, observedSize, observedAngle, selected, z, x, y) }
             },
-            modifier = Modifier.fillMaxSize().safeDrawingPadding(),
+            modifier = if (pip || immersive) Modifier.fillMaxSize() else Modifier.fillMaxSize().safeDrawingPadding(),
         )
         val overlay = hud
         if (overlay != null && !locked && !playbackFailed && !pip) {
@@ -1172,13 +1091,13 @@ private fun PlayerScreen(
                 Column(Modifier.widthIn(min = 160.dp).padding(horizontal = 18.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(overlay.label, style = MaterialTheme.typography.titleSmall)
                     overlay.value?.let { progress ->
-                        LinearProgressIndicator(progress = { progress }, modifier = Modifier.width(132.dp), color = Color(0xFFC7F4A8), trackColor = Color(0xFF475349))
+                        LinearProgressIndicator(progress = { progress }, modifier = Modifier.width(132.dp), color = playerAccent, trackColor = Color(0xFF475349))
                     }
                 }
             }
         }
         AnimatedVisibility(visible = !pip && !locked && (controlsVisible || playbackFailed || showPlayerMenu), enter = fadeIn(), exit = fadeOut()) {
-            Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.88f), Color.Transparent)))) {
+            Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = if (highContrast) 0.98f else 0.88f), Color.Transparent)))) {
                 Row(Modifier.fillMaxWidth().safeDrawingPadding().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     ActionMark(Mark.Back, "Back to library", Color.White, onBack)
                     Text(title, modifier = Modifier.weight(1f).padding(horizontal = 3.dp), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
@@ -1187,9 +1106,15 @@ private fun PlayerScreen(
                     ActionMark(if (immersive) Mark.Collapse else Mark.Expand, if (immersive) "Exit fullscreen" else "Fullscreen", Color.White) { immersive = !immersive }
                     Box {
                         ActionMark(Mark.More, "Playback options", Color.White) { showPlayerMenu = true }
-                        DropdownMenu(expanded = showPlayerMenu, onDismissRequest = { showPlayerMenu = false }) {
+                        DropdownMenu(expanded = showPlayerMenu, onDismissRequest = { showPlayerMenu = false },
+                            modifier = Modifier.widthIn(min = 218.dp, max = 300.dp).heightIn(max = if (landscape) 260.dp else 450.dp)) {
+                            Text("VIDEO FRAMING", modifier = Modifier.padding(start = 16.dp, top = 10.dp, bottom = 4.dp),
+                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             ProFrameMode.values().forEach { mode ->
-                                DropdownMenuItem(text = { Text((if (fit == mode.name) "✓  " else "") + mode.label) }, onClick = {
+                                DropdownMenuItem(text = { Text(mode.label) }, leadingIcon = {
+                                    if (fit == mode.name) LuminaMark(Mark.Check, MaterialTheme.colorScheme.primary)
+                                    else LuminaMark(Mark.Expand, MaterialTheme.colorScheme.onSurfaceVariant)
+                                }, onClick = {
                                     fit = mode.name
                                     videoZoom = 1f
                                     preferences.edit().putString("player_fit", fit).apply()
@@ -1199,16 +1124,24 @@ private fun PlayerScreen(
                                 })
                             }
                             HorizontalDivider()
-                            DropdownMenuItem(text = { Text("Playback tools") }, onClick = { showPlayerMenu = false; showProPlayback = true })
-                            DropdownMenuItem(text = { Text("Subtitle tools") }, onClick = { showPlayerMenu = false; showProSubtitle = true })
-                            DropdownMenuItem(text = { Text("Brightness and volume") }, onClick = { showPlayerMenu = false; showPictureSound = true })
+                            DropdownMenuItem(text = { Text("Playback tools") }, leadingIcon = {
+                                LuminaMark(Mark.Play, MaterialTheme.colorScheme.onSurfaceVariant)
+                            }, onClick = { showPlayerMenu = false; showProPlayback = true })
+                            DropdownMenuItem(text = { Text("Subtitle tools") }, leadingIcon = {
+                                LuminaMark(Mark.Captions, MaterialTheme.colorScheme.onSurfaceVariant)
+                            }, onClick = { showPlayerMenu = false; showProSubtitle = true })
+                            DropdownMenuItem(text = { Text("Brightness and volume") }, leadingIcon = {
+                                LuminaMark(Mark.Brightness, MaterialTheme.colorScheme.onSurfaceVariant)
+                            }, onClick = { showPlayerMenu = false; showPictureSound = true })
                             if (uri.scheme in setOf("http", "https") && proNetworkCanChooseQuality(player)) {
                                 DropdownMenuItem(text = { Text("Stream quality") }, onClick = { showPlayerMenu = false; showQuality = true })
                             }
                             if (!incognito) DropdownMenuItem(text = { Text("Save frame as PNG") }, onClick = { showPlayerMenu = false; exports.saveFrame() })
                             if (!incognito && uri.scheme in setOf("content", "file")) DropdownMenuItem(text = { Text("Export MP4 clip") }, onClick = { showPlayerMenu = false; exports.openClip() })
                             if (queue.isNotEmpty()) {
-                                DropdownMenuItem(text = { Text("Playlist queue") }, onClick = { showPlayerMenu = false; showQueue = true })
+                                DropdownMenuItem(text = { Text("Playlist queue") }, leadingIcon = {
+                                LuminaMark(Mark.Queue, MaterialTheme.colorScheme.onSurfaceVariant)
+                            }, onClick = { showPlayerMenu = false; showQueue = true })
                                 DropdownMenuItem(text = { Text("Previous video") }, enabled = queueIndex > 0, onClick = { showPlayerMenu = false; onQueueJump(queueIndex - 1) })
                                 DropdownMenuItem(text = { Text("Next video") }, enabled = queueIndex + 1 < queue.size, onClick = { showPlayerMenu = false; onQueueJump(queueIndex + 1) })
                             }
@@ -1222,11 +1155,17 @@ private fun PlayerScreen(
                             if (!appLockEnabled && authenticatedSource == null && ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
                                 DropdownMenuItem(text = { Text("Picture-in-picture") }, onClick = { showPlayerMenu = false; enterPip() })
                             }
-                            if (eq != null) DropdownMenuItem(text = { Text("Equalizer") }, onClick = { showPlayerMenu = false; showEq = true })
-                            DropdownMenuItem(text = { Text("Gesture settings") }, onClick = { showPlayerMenu = false; showGestureSettings = true })
+                            DropdownMenuItem(text = { Text("Equalizer") }, leadingIcon = {
+                                LuminaMark(Mark.Equalizer, MaterialTheme.colorScheme.onSurfaceVariant)
+                            }, onClick = { showPlayerMenu = false; showEq = true })
+                            DropdownMenuItem(text = { Text("Gesture settings") }, leadingIcon = {
+                                LuminaMark(Mark.Settings, MaterialTheme.colorScheme.onSurfaceVariant)
+                            }, onClick = { showPlayerMenu = false; showGestureSettings = true })
                             if (!appLockEnabled && !incognito && (uri.scheme in setOf("content", "file") ||
                                 (uri.scheme in setOf("http", "https") && uri.encodedQuery == null && uri.userInfo == null))) {
-                                DropdownMenuItem(text = { Text("Play audio in background") }, onClick = {
+                                DropdownMenuItem(text = { Text("Play audio in background") }, leadingIcon = {
+                                LuminaMark(Mark.Sound, MaterialTheme.colorScheme.onSurfaceVariant)
+                            }, onClick = {
                                     showPlayerMenu = false
                                     if (backgroundAudio.startFrom(player, title, privateItem = false)) onBack()
                                     else feedback("Background audio is unavailable for this stream")
@@ -1306,29 +1245,5 @@ private fun PlayerScreen(
             } }
         } }, confirmButton = { TextButton(onClick = { showQueue = false }) { Text("Done") } },
     )
-    if (showEq && eq != null) EqualizerDialog(eq) { showEq = false }
-}
-
-@Composable
-private fun EqualizerDialog(eq: android.media.audiofx.Equalizer, onClose: () -> Unit) {
-    val range = eq.bandLevelRange
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("Equalizer") },
-        text = {
-            Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
-                for (i in 0 until eq.numberOfBands) {
-                    val band = i.toShort()
-                    var level by remember { mutableFloatStateOf(eq.getBandLevel(band).toFloat()) }
-                    Text("${eq.getCenterFreq(band) / 1000} Hz", style = MaterialTheme.typography.bodyMedium)
-                    Slider(
-                        value = level,
-                        onValueChange = { level = it; eq.setBandLevel(band, it.toInt().toShort()) },
-                        valueRange = range[0].toFloat()..range[1].toFloat(),
-                    )
-                }
-            }
-        },
-        confirmButton = { TextButton(onClose) { Text("Done") } },
-    )
+    if (showEq && !pip) LuminaEqualizerSheet(eq) { showEq = false }
 }

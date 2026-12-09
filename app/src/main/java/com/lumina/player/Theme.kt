@@ -30,8 +30,15 @@ private val LightColors = lightColorScheme(
     outline = Color(0xFF66776B), outlineVariant = Color(0xFFD5E0D6),
 )
 
+internal fun luminaAccent(index: Int, dark: Boolean): Color = when (index) {
+    1 -> if (dark) Color(0xFFD1BCFF) else Color(0xFF5B37AA)
+    2 -> if (dark) Color(0xFF9CDAFF) else Color(0xFF14598B)
+    3 -> if (dark) Color(0xFFFFD994) else Color(0xFF785111)
+    else -> if (dark) DarkColors.primary else LightColors.primary
+}
+
 @Composable
-fun LuminaTheme(dark: Boolean, content: @Composable () -> Unit) {
+fun LuminaTheme(dark: Boolean, accent: Int = 0, content: @Composable () -> Unit) {
     val b = Typography()
     val typography = Typography(
         headlineMedium = b.headlineMedium.copy(fontFamily = Poppins, fontWeight = FontWeight.SemiBold),
@@ -43,8 +50,15 @@ fun LuminaTheme(dark: Boolean, content: @Composable () -> Unit) {
         bodyMedium = b.bodyMedium.copy(fontFamily = Poppins),
         labelLarge = b.labelLarge.copy(fontFamily = Poppins, fontWeight = FontWeight.Medium),
     )
+    val base = if (dark) DarkColors else LightColors
+    val hue = luminaAccent(accent, dark)
     MaterialTheme(
-        colorScheme = if (dark) DarkColors else LightColors,
+        colorScheme = if (accent == 0) base else base.copy(
+            primary = hue, onPrimary = if (dark) Color(0xFF141424) else Color.White,
+            primaryContainer = androidx.compose.ui.graphics.lerp(base.surface, hue, if (dark) .20f else .14f),
+            onPrimaryContainer = if (dark) hue else base.onSurface,
+            inversePrimary = luminaAccent(accent, !dark),
+        ),
         typography = typography,
         content = content,
     )

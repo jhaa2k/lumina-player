@@ -59,9 +59,20 @@ tap_label 'Connect to WebDAV'
 find_label 'HTTPS folder URL'
 tap_label 'Close'
 tap_label 'Library settings'
+find_label 'Make Lumina yours'
+find_label 'Violet'
+tap_label 'Violet'
+sleep 1
+adb shell run-as com.lumina.player cat shared_prefs/lumina.xml | grep -F 'name="appearance_accent" value="1"'
+adb exec-out screencap -p > dist/screenshots/08-settings.png
+read -r ui_w ui_h <<< "$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1 | tr x ' ')"
+for _ in {1..5}; do
+  adb shell input swipe "$((ui_w / 2))" "$((ui_h * 8 / 10))" "$((ui_w / 2))" "$((ui_h * 3 / 10))" 300
+done
 tap_label 'Set up app lock'
 find_label 'Turn on app lock?'
 tap_label 'Cancel'
+tap_label 'Back from settings'
 tap_label 'Browse folders'
 find_label 'Add folder'
 adb shell input keyevent 4
@@ -122,6 +133,19 @@ with open("dist/screenshots/02-playback.png", "rb") as image:
 PY
 )"
 # Test gestures inside the video body, away from Android's landscape inset.
+assert_playback_event 'Initial screen Auto'
+# Capture that Android's user-selection rotates before any manual in-player choice.
+adb shell settings put system accelerometer_rotation 0
+adb shell settings put system user_rotation 1
+sleep 2
+adb exec-out screencap -p > dist/screenshots/09-auto-landscape.png
+python3 - <<'ROT'
+from struct import unpack
+with open("dist/screenshots/09-auto-landscape.png", "rb") as image:
+    w, h = unpack(">II", image.read(24)[16:24])
+assert w > h, f"Auto rotation did not follow Android's orientation: {w}x{h}"
+ROT
+adb shell settings put system user_rotation 0
 sleep 4
 run_swipe() {
   printf 'Injecting swipe on %sx%s: %s\n' "$width" "$height" "$*"

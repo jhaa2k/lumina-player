@@ -49,6 +49,14 @@ private data class ProSettingsGroup(
 private val proBackupGroups = listOf(
     ProSettingsGroup("player", "lumina", listOf(
         number("theme", "Appearance", 0, 0..2),
+        number("appearance_accent", "Accent color", 0, 0..3),
+        choice("screen_default", "Screen rotation", "Auto", "Portrait", "LandscapeLeft", "LandscapeRight"),
+        ProSetting("overlay_seconds", "Hide controls after (seconds)", 3) { it in listOf(2, 3, 5, 8) },
+        ProSetting("player_speed", "Default playback speed (%)", 100) { it in listOf(50, 75, 100, 125, 150, 200) },
+        flag("overlay_contrast", "High contrast controls", false),
+        choice("library_sort", "Library sort", "Recent", "Name", "Longest"),
+        flag("library_show_folder", "Show folder names", true),
+        flag("library_thumbnails", "Show thumbnails", true),
         flag("library_grid", "Thumbnail grid", false),
         choice("player_fit", "Video framing", "Fit", "Fill", "Crop", "Stretch", "Wide", "Standard", "Original"),
         flag("player_gestures", "Player gestures", true),
@@ -57,6 +65,10 @@ private val proBackupGroups = listOf(
         flag("pro_remember_angle", "Remember angle per video", true),
         flag("pro_sleep_fade", "Sleep fade", true),
     )),
+    ProSettingsGroup("equalizer", LuminaEqPrefs, listOf(
+        flag(LuminaEqEnabledKey, "Equalizer", false),
+        choice(LuminaEqPresetKey, "Equalizer preset", "Flat", "Bass", "Voice", "Cinema", "Night", "Custom"),
+    ) + (0..4).map { number(luminaEqGainKey(it), "EQ band ${it + 1} (dB)", 0, -10..10) }),
     ProSettingsGroup("network", "lumina_network_v1", listOf(
         choice("buffer", "Network buffer", "AUTO", "LOW", "MEDIUM", "HIGH"),
         flag("retry", "Retry temporary stream errors", true),

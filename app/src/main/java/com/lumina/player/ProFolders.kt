@@ -470,7 +470,7 @@ internal fun ProFoldersPanel(
                             items(roots, key = { it.id }) { root ->
                                 ProFolderRow(root.label,
                                     if (store.accessible(root)) "Open folder" else "Access unavailable · relink from folder",
-                                    true, onClick = { enter(root) })
+                                    true, Mark.Folder, onClick = { enter(root) })
                             }
                         } else {
                             if (children.isEmpty()) item { Text(if (search.isBlank()) "No indexed folders or videos here." else "No matching videos.") }
@@ -478,7 +478,7 @@ internal fun ProFoldersPanel(
                                 val note = if (child.folder) "Folder" else child.size?.let {
                                     android.text.format.Formatter.formatShortFileSize(context, it)
                                 } ?: "Video"
-                                ProFolderRow(child.label, note, child.folder || !opening && hasAccess) {
+                                ProFolderRow(child.label, note, child.folder || !opening && hasAccess, if (child.folder) Mark.Folder else Mark.File) {
                                     if (child.folder) {
                                         search = ""
                                         crumbs = crumbs + (child.documentId to child.label)
@@ -529,12 +529,17 @@ internal fun ProFoldersPanel(
 }
 
 @Composable
-private fun ProFolderRow(name: String, subtitle: String, enabled: Boolean, onClick: () -> Unit) {
+private fun ProFolderRow(name: String, subtitle: String, enabled: Boolean, icon: Mark, onClick: () -> Unit) {
     Surface(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
         color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium) {
-        Column(Modifier.padding(12.dp)) {
-            Text(name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-            Text(subtitle, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            LuminaMark(icon, MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f)) {
+                Text(name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                Text(subtitle, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            LuminaMark(Mark.ChevronRight, MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     HorizontalDivider()

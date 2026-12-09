@@ -1,0 +1,13 @@
+<resources>
+    <drawable name="exo_styled_controls_play">@drawable/lumina_line_play</drawable>
+    <drawable name="exo_styled_controls_pause">@drawable/lumina_line_pause</drawable>
+    <drawable name="exo_styled_controls_previous">@drawable/lumina_line_previous</drawable>
+    <drawable name="exo_styled_controls_next">@drawable/lumina_line_next</drawable>
+    <drawable name="exo_styled_controls_settings">@drawable/lumina_line_settings</drawable>
+    <drawable name="exo_styled_controls_subtitle_off">@drawable/lumina_line_subtitle_off</drawable>
+    <drawable name="exo_styled_controls_subtitle_on">@drawable/lumina_line_subtitle_on</drawable>
+    <drawable name="exo_styled_controls_overflow_show">@drawable/lumina_line_overflow_show</drawable>
+    <drawable name="exo_styled_controls_overflow_hide">@drawable/lumina_line_overflow_hide</drawable>
+    <drawable name="exo_styled_controls_audiotrack">@drawable/lumina_line_audiotrack</drawable>
+    <drawable name="exo_styled_controls_speed">@drawable/lumina_line_speed</drawable>
+</resources>
