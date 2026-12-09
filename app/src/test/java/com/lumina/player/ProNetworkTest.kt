@@ -13,11 +13,14 @@ class ProNetworkTest {
             "https://cdn.example/movie.mp4",
             "HTTP://127.0.0.1:8765/fixture.mp4",
             "https://[2001:db8::1]/live.m3u8",
+            "rtsp://127.0.0.1:8554/stream",
             "https://site.example/video?signature=sample",
         )
         for (url in accepted) assertNotNull(url, proNetworkParse(url))
         val rejected = listOf(
             "https://user:secret@site.example/file",
+            "rtsp://user:secret@site.example/file",
+            "rtsp://site.example:0/stream",
             "file:///tmp/a.mp4",
             "https:site.example",
             "https://site.example:/",
@@ -34,6 +37,7 @@ class ProNetworkTest {
     @Test fun excludesSensitiveOrCleartextLinksFromPersistence() {
         assertTrue(proNetworkParse("https://site.example/video.mp4")!!.rememberable)
         assertFalse(proNetworkParse("http://site.example/video.mp4")!!.rememberable)
+        assertFalse(proNetworkParse("rtsp://site.example/stream")!!.rememberable)
         assertFalse(proNetworkParse("https://site.example/video.mp4?auth=sample")!!.rememberable)
         assertFalse(proNetworkParse("https://site.example/video.mp4#sample")!!.rememberable)
     }
