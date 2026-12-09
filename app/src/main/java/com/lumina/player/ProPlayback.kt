@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +63,7 @@ private fun playbackClock(ms: Long): String {
 @Composable
 internal fun ProPlaybackControls(player: ExoPlayer, visible: Boolean, onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val visibleNow by rememberUpdatedState(visible)
     val settings = remember(context) { context.getSharedPreferences("lumina", 0) }
     var speed by remember(player) { mutableFloatStateOf(player.playbackParameters.speed) }
     var sliderSpeed by remember(player) { mutableFloatStateOf(Float.NaN) }
@@ -101,8 +103,8 @@ internal fun ProPlaybackControls(player: ExoPlayer, visible: Boolean, onDismiss:
     }
 
     fun disarmSleep(pause: Boolean) {
-        if (pause) player.pause()
         sleep = ProSleep.Off
+        if (pause) player.pause()
         presetMinutes = 0
         deadline = 0L
         countdownMs = 0L
@@ -150,7 +152,10 @@ internal fun ProPlaybackControls(player: ExoPlayer, visible: Boolean, onDismiss:
                 updateAvailability()
                 if (events.contains(Player.EVENT_PLAYBACK_PARAMETERS_CHANGED)) speed = engine.playbackParameters.speed
                 if (events.contains(Player.EVENT_REPEAT_MODE_CHANGED)) repeat = engine.repeatMode
-                if (sleep == ProSleep.EndOfVideo && engine.playbackState == Player.STATE_ENDED) disarmSleep(true)
+                if (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) && engine.playbackState == Player.STATE_ENDED) {
+                    if (sleep == ProSleep.EndOfVideo) disarmSleep(true)
+                    else if (markerB != null && engine.playWhenReady) markerA?.let { engine.seekTo(it) }
+                }
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -194,7 +199,7 @@ internal fun ProPlaybackControls(player: ExoPlayer, visible: Boolean, onDismiss:
                     else ((player.duration - player.currentPosition).coerceAtLeast(0L) / player.playbackParameters.speed.toDouble()).toLong()
                 }
             }
-            if (visible && sleep == ProSleep.Countdown && remaining != null && countdownMs / 1000 != remaining / 1000) {
+            if (visibleNow && sleep == ProSleep.Countdown && remaining != null && countdownMs / 1000 != remaining / 1000) {
                 countdownMs = remaining
             }
             if (fade && remaining != null && remaining <= 10_000L && player.isPlaying) {
