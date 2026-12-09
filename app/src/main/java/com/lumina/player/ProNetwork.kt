@@ -44,6 +44,7 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.rtsp.RtspMediaSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import java.net.ProtocolException
@@ -72,6 +73,7 @@ private const val NET_FAVORITE_LIMIT = 50
 
 internal data class ProNetworkAddress(val uri: URI) {
     val secure: Boolean get() = uri.scheme.equals("https", ignoreCase = true)
+    val rtsp: Boolean get() = uri.scheme.equals("rtsp", ignoreCase = true)
     val displayHost: String get() {
         val host = uri.host
         return if (uri.port == -1) host else "$host:${uri.port}"
@@ -85,7 +87,7 @@ internal fun proNetworkParse(raw: String): ProNetworkAddress? {
     val value = raw.trim()
     if (value.isEmpty() || value.length > 4096 || value.any { it.isISOControl() || it == '\\' }) return null
     val uri = runCatching { URI(value) }.getOrNull() ?: return null
-    if (uri.isOpaque || uri.scheme?.lowercase(Locale.ROOT) !in setOf("https", "http") ||
+    if (uri.isOpaque || uri.scheme?.lowercase(Locale.ROOT) !in setOf("https", "http", "rtsp") ||
         uri.host.isNullOrBlank() || uri.rawUserInfo != null ||
         (uri.port !in 1..65535 && uri.port != -1) || uri.rawAuthority?.endsWith(":") == true) return null
     return ProNetworkAddress(uri)
@@ -132,7 +134,11 @@ private class ProNetworkRetryPolicy(private val enabled: Boolean) : DefaultLoadE
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 fun proNetworkConfigure(builder: ExoPlayer.Builder, context: Context, uri: Uri): ExoPlayer.Builder {
-    if (uri.scheme?.lowercase(Locale.ROOT) !in setOf("http", "https")) return builder
+    val scheme = uri.scheme?.lowercase(Locale.ROOT)
+    if (scheme == "rtsp") return builder.setMediaSourceFactory(
+        RtspMediaSource.Factory().setForceUseRtpTcp(true).setTimeoutMs(10_000L)
+    )
+    if (scheme !in setOf("http", "https")) return builder
     val buffer = proNetworkBuffer(context)
     val http = DefaultHttpDataSource.Factory()
         .setConnectTimeoutMs(10000)
@@ -273,10 +279,11 @@ fun ProNetworkDialog(onDismiss: () -> Unit, onPlay: (Uri) -> Unit) {
                     isError = attempted && address == null,
                     supportingText = {
                         Text(when {
-                            attempted && address == null -> "Enter a valid HTTP or HTTPS URL without a username or password."
+                            attempted && address == null -> "Enter an HTTP, HTTPS, or RTSP URL without a username or password."
+                            address?.rtsp == true -> "RTSP uses TCP and is not encrypted. Play only if you trust this source. This URL won’t be saved."
                             address?.secure == false -> "HTTP is not encrypted. Play only if you trust this source. This URL won't be saved."
                             address?.rememberable == false -> "Links with query details aren't saved. Copy it securely if you need it again."
-                            else -> "HTTP(S) video, HLS, or DASH"
+                            else -> "HTTP(S) video, HLS, DASH, or RTSP"
                         })
                     },
                     modifier = Modifier.fillMaxWidth(),
