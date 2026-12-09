@@ -321,7 +321,7 @@ fun ProSubtitleControls(
         )
     }
 
-    if (visible) AlertDialog(
+    if (visible) LuminaAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Subtitle tools") },
         text = {

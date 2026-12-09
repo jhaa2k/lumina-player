@@ -53,13 +53,14 @@ internal fun LuminaSettingsScreen(
     val scrollStates = rememberSaveableStateHolder()
     Box(Modifier.fillMaxSize().background(colors.background).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 800.dp).fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 ActionMark(Mark.Back, if (current == null) "Back from settings" else "Back to settings", colors.onSurface, close)
                 Text(current?.title ?: "Settings", color = colors.onBackground, style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.weight(1f).padding(end = 8.dp).semantics { heading() })
             }
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = .6f))
             scrollStates.SaveableStateProvider(current?.name ?: "root") {
-                Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     @Suppress("UNUSED_VARIABLE") val refreshToken = generation
                     when (current) {
@@ -103,6 +104,10 @@ internal fun LuminaSettingsScreen(
                             }
                             LuminaSettingAction("Gestures & sensitivity") { sheet = "gestures" }
                         }
+                        LuminaPage.Popups -> LuminaSection {
+                            val options = luminaControlOptions(prefs)
+                            LuminaPopupPreferences(options.popup) { prefs.saveLuminaControls(options.copy(popup = it)); refresh() }
+                        }
                         LuminaPage.Audio -> LuminaSection {
                             LuminaSettingAction("Equalizer") { sheet = "equalizer" }
                             LuminaToggle("Fade out with sleep timer", prefs.getBoolean("pro_sleep_fade", true)) { flag("pro_sleep_fade", it) }
@@ -142,7 +147,8 @@ internal fun LuminaSettingsScreen(
 private enum class LuminaPage(val title: String, val detail: String, val icon: Mark) {
     Appearance("Appearance", "Theme and accent colors", Mark.Brightness),
     Playback("Playback", "Rotation, fit and resume", Mark.Play),
-    Controls("Player controls", "Timeline, overlay and gestures", Mark.Settings),
+    Controls("Player controls", "Timeline, transport and gestures", Mark.Settings),
+    Popups("Player pop-ups", "Transparency, blur and panel colors", Mark.PictureInPicture),
     Audio("Audio", "Equalizer and sleep fade", Mark.Equalizer),
     Library("Library & files", "Layout, thumbnails and folders", Mark.Folder),
     Captions("Captions", "Subtitle font and contrast", Mark.Captions),
@@ -152,13 +158,8 @@ private enum class LuminaPage(val title: String, val detail: String, val icon: M
 @Composable
 private fun LuminaSettingsHub(onOpen: (LuminaPage) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(22.dp), color = colors.primaryContainer, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("LUMINA  /  OFFLINE", style = MaterialTheme.typography.labelMedium, color = colors.onPrimaryContainer)
-            Text("Make Lumina yours", style = MaterialTheme.typography.headlineMedium, color = colors.onPrimaryContainer)
-            Text("Pick a category. Changes save as you go.", style = MaterialTheme.typography.bodyMedium, color = colors.onPrimaryContainer)
-        }
-    }
+    Text("Personalize Lumina", style = MaterialTheme.typography.titleMedium, color = colors.onBackground)
+    Text("Changes save automatically.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         // Two cards only when there is enough room for their labels; larger text stays single-column.
         val twoColumns = maxWidth >= 590.dp && LocalDensity.current.fontScale <= 1.25f
@@ -188,10 +189,10 @@ private fun LuminaCategoryTile(entry: LuminaPage, modifier: Modifier, onOpen: ()
             role = Role.Button
             onClick { onOpen(); true }
         },
-        color = colors.surface, shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.dp, colors.outlineVariant),
+        color = colors.surface, shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .55f)),
     ) {
-        Row(Modifier.heightIn(min = 76.dp).padding(horizontal = 12.dp, vertical = 12.dp),
+        Row(Modifier.heightIn(min = 66.dp).padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Surface(shape = RoundedCornerShape(12.dp), color = colors.primaryContainer) {
                 Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
@@ -199,7 +200,7 @@ private fun LuminaCategoryTile(entry: LuminaPage, modifier: Modifier, onOpen: ()
                 }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(entry.title, style = MaterialTheme.typography.titleMedium)
+                Text(entry.title, color = colors.onSurface, style = MaterialTheme.typography.titleSmall)
                 Text(entry.detail, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
             LuminaMark(Mark.ChevronRight, colors.onSurfaceVariant, Modifier.size(16.dp))
@@ -213,7 +214,7 @@ private fun LuminaChoices(title: String, labels: List<String>, selected: Int, ch
     Text(title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleSmall)
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         labels.forEachIndexed { index, label ->
-            FilterChip(selected == index, { choose(index) }, { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.heightIn(min = 48.dp), colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primaryContainer, selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer))
+            FilterChip(selected == index, { choose(index) }, { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.heightIn(min = 40.dp), colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primaryContainer, selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer))
         }
     }
 }
@@ -221,9 +222,9 @@ private fun LuminaChoices(title: String, labels: List<String>, selected: Int, ch
 @Composable
 private fun LuminaSection(content: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(20.dp), color = colors.surface,
-        border = BorderStroke(1.dp, colors.outlineVariant), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+    Surface(shape = RoundedCornerShape(14.dp), color = colors.surface,
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .55f)), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
 }
 

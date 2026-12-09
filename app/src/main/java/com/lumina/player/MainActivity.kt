@@ -796,6 +796,8 @@ private fun PlayerScreen(
     } ?: ProScreenMode.Auto) }
     val originalOrientation = remember(activity) { activity?.requestedOrientation }
     var controls by remember { mutableStateOf(luminaControlOptions(preferences)) }
+    val popupHost = remember { LuminaPopupHost() }
+    CompositionLocalProvider(LocalLuminaPopupStyle provides controls.popup, LocalLuminaPopupHost provides popupHost) {
     val highContrast = controls.contrast
     val playerAccent = luminaAccent(if (controls.accent == 0) preferences.getInt("appearance_accent", 0) else controls.accent, dark = true)
     val saveAngle = !incognito && preferences.getBoolean("pro_remember_angle", true)
@@ -1108,8 +1110,11 @@ private fun PlayerScreen(
             },
             modifier = if (pip || immersive) Modifier.fillMaxSize() else Modifier.fillMaxSize().safeDrawingPadding(),
         )
+        if (!pip && !locked && !incognito && !appLockEnabled && popupHost.openCount > 0 && controls.popup.blur > 0) {
+            LuminaPopupBackdrop(nativeView?.videoSurfaceView as? android.view.TextureView, controls.popup.blur, Modifier.matchParentSize())
+        }
         if (!pip && !locked && !playbackFailed && controlsVisible) {
-            if (!incognito && !appLockEnabled && controls.blur > 0 && !highContrast) {
+            if (popupHost.openCount == 0 && !incognito && !appLockEnabled && controls.blur > 0 && !highContrast) {
                 LuminaVideoBackdrop(nativeView?.videoSurfaceView as? android.view.TextureView, controls.blur, controls.compact || shortPlayer, controls.skip, controls.radius, Modifier.matchParentSize())
             }
             if (gestureSettings.master && gestureSettings.singleTap) {
@@ -1153,8 +1158,12 @@ private fun PlayerScreen(
                     if (!narrowToolbar) ActionMark(if (immersive) Mark.Collapse else Mark.Expand, if (immersive) "Exit fullscreen" else "Fullscreen", Color.White) { immersive = !immersive }
                     Box {
                         ActionMark(Mark.Settings, "Playback options", Color.White) { showOverlay(); showPlayerMenu = true }
-                        DropdownMenu(expanded = showPlayerMenu, onDismissRequest = { showPlayerMenu = false },
-                            modifier = Modifier.widthIn(min = 218.dp, max = 300.dp).heightIn(max = if (landscape) 260.dp else 450.dp)) {
+                        if (showPlayerMenu) LuminaPopupPanel(onDismissRequest = { showPlayerMenu = false }) {
+                            Column(Modifier.fillMaxWidth().heightIn(max = if (landscape) 250.dp else 520.dp).verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
+                            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Playback options", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                                ActionMark(Mark.Close, "Close options", MaterialTheme.colorScheme.onSurface) { showPlayerMenu = false }
+                            }
                             DropdownMenuItem(text = { Text("Customize controls") }, leadingIcon = {
                                 LuminaMark(Mark.Settings, MaterialTheme.colorScheme.primary)
                             }, onClick = { showPlayerMenu = false; showCustomize = true })
@@ -1205,8 +1214,8 @@ private fun PlayerScreen(
                                 DropdownMenuItem(text = { Text("Playlist queue") }, leadingIcon = {
                                 LuminaMark(Mark.Queue, MaterialTheme.colorScheme.onSurfaceVariant)
                             }, onClick = { showPlayerMenu = false; showQueue = true })
-                                DropdownMenuItem(text = { Text("Previous video") }, enabled = queueIndex > 0, onClick = { showPlayerMenu = false; onQueueJump(queueIndex - 1) })
-                                DropdownMenuItem(text = { Text("Next video") }, enabled = queueIndex + 1 < queue.size, onClick = { showPlayerMenu = false; onQueueJump(queueIndex + 1) })
+                                DropdownMenuItem(text = { Text("Previous video") }, leadingIcon = { LuminaMark(Mark.SkipBack, MaterialTheme.colorScheme.onSurface) }, enabled = queueIndex > 0, onClick = { showPlayerMenu = false; onQueueJump(queueIndex - 1) })
+                                DropdownMenuItem(text = { Text("Next video") }, leadingIcon = { LuminaMark(Mark.SkipForward, MaterialTheme.colorScheme.onSurface) }, enabled = queueIndex + 1 < queue.size, onClick = { showPlayerMenu = false; onQueueJump(queueIndex + 1) })
                             }
                             if (onFavorite != null) DropdownMenuItem(text = { Text("Toggle favorite") }, onClick = {
                                 showPlayerMenu = false
@@ -1232,6 +1241,7 @@ private fun PlayerScreen(
                                     if (backgroundAudio.startFrom(player, title, privateItem = false)) onBack()
                                     else feedback("Background audio is unavailable for this stream")
                                 })
+                            }
                             }
                         }
                     }
@@ -1295,7 +1305,7 @@ private fun PlayerScreen(
     }, { showRotate = false })
     if (showPictureSound && !pip) {
         var gain by remember { mutableFloatStateOf(player.volume) }
-        AlertDialog(onDismissRequest = { showPictureSound = false }, title = { Text("Brightness and volume") }, text = {
+        LuminaAlertDialog(onDismissRequest = { showPictureSound = false }, title = { Text("Brightness and volume") }, text = {
             Column {
                 Text("Screen brightness")
                 LuminaRulerSlider(brightness, ::changeBrightness, valueRange = .05f..1f)
@@ -1308,7 +1318,7 @@ private fun PlayerScreen(
             }
         }, confirmButton = { TextButton(onClick = { showPictureSound = false }) { Text("Done") } })
     }
-    if (showQueue && queue.isNotEmpty()) AlertDialog(
+    if (showQueue && queue.isNotEmpty()) LuminaAlertDialog(
         onDismissRequest = { showQueue = false }, title = { Text("Playlist queue") },
         text = { Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
             queue.forEachIndexed { index, name -> TextButton(onClick = { showQueue = false; onQueueJump(index) }) {
@@ -1317,5 +1327,6 @@ private fun PlayerScreen(
         } }, confirmButton = { TextButton(onClick = { showQueue = false }) { Text("Done") } },
     )
     if (showEq && !pip) LuminaEqualizerSheet(eq) { showEq = false }
+    }
     }
 }

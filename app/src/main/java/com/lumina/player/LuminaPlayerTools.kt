@@ -24,7 +24,7 @@ internal fun LuminaGoToDialog(player: ExoPlayer, onClose: () -> Unit, onSeek: (L
     val target = luminaParseTime(input)
     val duration = player.duration
     val valid = target != null && target < duration && player.isCurrentMediaItemSeekable
-    AlertDialog(onDismissRequest = onClose, title = { Text("Go to time") }, text = {
+    LuminaAlertDialog(onDismissRequest = onClose, title = { Text("Go to time") }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Enter seconds, MM:SS or HH:MM:SS.")
             OutlinedTextField(input, { if (it.length <= 18) input = it }, singleLine = true,
@@ -53,7 +53,7 @@ internal fun LuminaVideoInfoDialog(player: ExoPlayer, title: String, onClose: ()
         row("Duration", player.duration.takeIf { it > 0 }?.let { "${it / 1000} s" }),
         row("Seekable", if (player.isCurrentMediaItemSeekable) "Yes" else "No"),
     )
-    AlertDialog(onDismissRequest = onClose, title = { Text("Video information") }, text = {
+    LuminaAlertDialog(onDismissRequest = onClose, title = { Text("Video information") }, text = {
         Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             rows.forEach { (label, value) -> Column { Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant); Text(value, style = MaterialTheme.typography.bodyMedium) } }
         }

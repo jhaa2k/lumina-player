@@ -117,7 +117,7 @@ internal fun ProGestureSettingsDialog(
     fun setSensitivity(key: String, value: Float) =
         update { putInt(GesturePrefix + key, (value * 10f).roundToInt().coerceIn(5, 20)) }
 
-    AlertDialog(
+    LuminaAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Playback gestures") },
         text = {

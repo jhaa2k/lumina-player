@@ -22,6 +22,7 @@ internal data class LuminaControlOptions(
     val blur: Int = 0, val radius: Int = 32, val skip: Boolean = true,
     val remaining: Boolean = false, val title: Boolean = true,
     val timeline: Int = 2, val thumb: Int = 4, val quick2: String = "Off",
+    val popup: LuminaPopupStyle = LuminaPopupStyle(),
 )
 
 internal fun luminaControlOptions(prefs: SharedPreferences) = LuminaControlOptions(
@@ -39,6 +40,8 @@ internal fun luminaControlOptions(prefs: SharedPreferences) = LuminaControlOptio
     prefs.getBoolean("overlay_skip", true), prefs.getBoolean("overlay_remaining", false), prefs.getBoolean("overlay_title", true),
     prefs.getInt("overlay_line", 2).coerceIn(1, 6), prefs.getInt("overlay_thumb", 4).coerceIn(3, 9),
     prefs.getString("overlay_quick2", "Off") ?: "Off",
+    LuminaPopupStyle(prefs.getInt("popup_opacity", 92).coerceIn(0, 100), prefs.getInt("popup_blur", 0).coerceIn(0, 24),
+        prefs.getInt("popup_dim", 35).coerceIn(0, 100), prefs.getInt("popup_radius", 20).coerceIn(0, 32), prefs.getInt("popup_tint", 0)),
 )
 
 internal fun SharedPreferences.saveLuminaControls(options: LuminaControlOptions) {
@@ -49,7 +52,9 @@ internal fun SharedPreferences.saveLuminaControls(options: LuminaControlOptions)
         .putInt("overlay_accent", options.accent).putInt("overlay_tint", options.tint)
         .putInt("overlay_blur", options.blur).putInt("overlay_radius", options.radius)
         .putBoolean("overlay_skip", options.skip).putBoolean("overlay_remaining", options.remaining).putBoolean("overlay_title", options.title)
-        .putInt("overlay_line", options.timeline).putInt("overlay_thumb", options.thumb).putString("overlay_quick2", options.quick2).apply()
+        .putInt("overlay_line", options.timeline).putInt("overlay_thumb", options.thumb).putString("overlay_quick2", options.quick2)
+        .putInt("popup_opacity", options.popup.opacity).putInt("popup_blur", options.popup.blur).putInt("popup_dim", options.popup.dim)
+        .putInt("popup_radius", options.popup.radius).putInt("popup_tint", options.popup.tint).apply()
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -110,7 +115,7 @@ internal fun LuminaOverlaySettings(
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         luminaQuickOptions.forEach { label -> FilterChip(options.quick2 == label, { onChange(options.copy(quick2 = label)) }, { Text(label) }, enabled = label == "Off" || label != options.quick) }
     }
-    TextButton(onClick = { onChange(LuminaControlOptions(true, false, true, true, true, 3, false)) }) { Text("Reset player controls") }
+    TextButton(onClick = { onChange(LuminaControlOptions(true, false, true, true, true, 3, false, popup = options.popup)) }) { Text("Reset player controls") }
 }
 
 internal val luminaQuickOptions = listOf("Off", "Captions", "Equalizer", "Audio", "Playback", "Picture", "Go to time", "Video info")
@@ -127,9 +132,41 @@ private fun ControlSwitch(label: String, enabled: Boolean, update: (Boolean) -> 
 
 @Composable
 internal fun LuminaOverlayDialog(options: LuminaControlOptions, onChange: (LuminaControlOptions) -> Unit, onClose: () -> Unit) {
-    AlertDialog(onDismissRequest = onClose, title = { Text("Customize player") }, text = {
-        Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
-            LuminaOverlaySettings(options, onChange)
+    var panel by remember { mutableIntStateOf(0) }
+    LuminaAlertDialog(onDismissRequest = onClose, title = { Text("Customize player") }, text = {
+        Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Controls", "Pop-ups").forEachIndexed { i, label -> FilterChip(panel == i, { panel = i }, { Text(label) }) }
+            }
+            if (panel == 0) LuminaOverlaySettings(options, onChange) else LuminaPopupPreferences(options.popup) { onChange(options.copy(popup = it)) }
         }
     }, confirmButton = { TextButton(onClose) { Text("Done") } })
+}
+
+@Composable
+internal fun LuminaPopupPreferences(style: LuminaPopupStyle, onChange: (LuminaPopupStyle) -> Unit) {
+    Text("Player pop-up appearance", style = MaterialTheme.typography.titleMedium)
+    Text("Applies to settings, subtitles, equalizer, audio tracks, rotation, playback tools and other player dialogs. Independent of the video controls.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("Panel opacity · ${style.opacity}%")
+    LuminaRulerSlider(style.opacity.toFloat(), { onChange(style.copy(opacity = it.toInt())) }, valueRange = 0f..100f)
+    Text("Video backdrop blur · ${style.blur} dp")
+    LuminaRulerSlider(style.blur.toFloat(), { onChange(style.copy(blur = it.toInt())) }, valueRange = 0f..24f)
+    Text("Low-resolution live video blur; off during incognito or app lock. No video frames are saved.", style = MaterialTheme.typography.bodySmall)
+    Text("Background dim · ${style.dim}%")
+    LuminaRulerSlider(style.dim.toFloat(), { onChange(style.copy(dim = it.toInt())) }, valueRange = 0f..100f)
+    Text("Panel corner radius · ${style.radius} dp")
+    LuminaRulerSlider(style.radius.toFloat(), { onChange(style.copy(radius = it.toInt())) }, valueRange = 0f..32f)
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(style.tint == 0, { onChange(style.copy(tint = 0)) }, { Text("App theme") })
+        FilterChip(style.tint != 0, { onChange(style.copy(tint = if (style.tint == 0) 0xFF171B1D.toInt() else style.tint)) }, { Text("Custom color") })
+    }
+    if (style.tint != 0) LuminaColorEditor(style.tint) { onChange(style.copy(tint = it)) }
+    var preview by remember { mutableStateOf(false) }
+    OutlinedButton(onClick = { preview = true }, modifier = Modifier.fillMaxWidth()) { Text("Preview pop-up") }
+    if (preview) CompositionLocalProvider(LocalLuminaPopupStyle provides style) {
+        LuminaAlertDialog(onDismissRequest = { preview = false }, title = { Text("Pop-up preview") },
+            text = { Text("Panel opacity ${style.opacity}% · Blur ${style.blur} dp. Video blur is visible during playback.") },
+            confirmButton = { TextButton(onClick = { preview = false }) { Text("Done") } })
+    }
+    TextButton(onClick = { onChange(LuminaPopupStyle()) }) { Text("Reset pop-up appearance") }
 }
