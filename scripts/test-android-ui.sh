@@ -2,7 +2,7 @@
 set -euo pipefail
 mkdir -p dist/screenshots
 fixture=$(mktemp -d)
-ffmpeg -nostdin -loglevel error -f lavfi -i testsrc2=size=480x270:rate=24 -t 18 -c:v libx264 -pix_fmt yuv420p -movflags +faststart "$fixture/fixture.mp4"
+ffmpeg -nostdin -loglevel error -f lavfi -i testsrc2=size=480x270:rate=24 -t 110 -preset ultrafast -c:v libx264 -pix_fmt yuv420p -movflags +faststart "$fixture/fixture.mp4"
 python3 -m http.server 8765 --bind 127.0.0.1 --directory "$fixture" > "$fixture/http.log" 2>&1 &
 server=$!
 trap 'kill "$server" 2>/dev/null || true; rm -rf "$fixture"; adb reverse --remove tcp:8765 >/dev/null 2>&1 || true' EXIT
@@ -94,3 +94,48 @@ w, h = unpack(">II", header[16:24])
 assert w > h, f"Expected landscape, got {w}x{h}"
 print(f"Landscape screenshot verified at {w}x{h}")
 PY
+assert_playback_event() {
+  local expected="$1"
+  for _ in {1..10}; do
+    adb logcat -d -s LuminaPlayback:D '*:S' > "$fixture/playback.log"
+    if grep -Fq "$expected" "$fixture/playback.log"; then
+      printf '%s\n' "$expected"
+      return 0
+    fi
+    sleep 1
+  done
+  cat "$fixture/playback.log" >&2
+  echo "Missing playback event: $expected" >&2
+  return 1
+}
+
+ui_tap_pulse() {
+  adb shell input tap "$((width / 2))" "$((height / 2))"
+}
+
+read -r width height <<< "$(python3 - <<'PY'
+from struct import unpack
+with open("dist/screenshots/03-landscape.png", "rb") as image:
+    print(*unpack(">II", image.read(24)[16:24]))
+PY
+)"
+# The player hides its native controls after three seconds; swipes act on the video surface.
+sleep 4
+adb shell input swipe "$((width / 4))" "$((height / 3))" "$((width / 4))" "$((height * 2 / 3))" 430
+assert_playback_event 'Brightness gesture'
+adb shell input swipe "$((width * 3 / 4))" "$((height / 3))" "$((width * 3 / 4))" "$((height * 2 / 3))" 430
+assert_playback_event 'Volume gesture'
+adb shell input swipe "$((width / 4))" "$((height / 2))" "$((width / 2))" "$((height / 2))" 500
+assert_playback_event 'Gesture seek committed'
+
+ui_tap_pulse
+tap_label 'Lock controls'
+assert_playback_event 'Controls locked'
+find_label 'Unlock controls'
+adb exec-out screencap -p > dist/screenshots/04-locked.png
+tap_label 'Unlock controls'
+assert_playback_event 'Controls unlocked'
+tap_label 'Playback options'
+tap_label 'Crop to fill'
+assert_playback_event 'Video size Crop'
+adb exec-out screencap -p > dist/screenshots/05-crop.png
