@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
@@ -56,6 +57,8 @@ internal fun LuminaTransport(
     showBuffered: Boolean = true,
     onScrubbingChanged: (Boolean) -> Unit = {},
     opacity: Float = .8f,
+    tint: Color = Color(0xFF171B1D), radius: Int = 32,
+    remaining: Boolean = false, lineDp: Int = 2, thumbDp: Int = 4,
 ) {
     var playing by remember(player) { mutableStateOf(false) }
     var position by remember(player) { mutableLongStateOf(player.currentPosition.coerceAtLeast(0L)) }
@@ -103,24 +106,27 @@ internal fun LuminaTransport(
     }
     val interval = skipSeconds.coerceIn(1, 120) * 1000L
     val scrim = Color.Black.copy(alpha = if (highContrast) .96f else opacity)
-    val pill = Color(0xFF171B1D).copy(alpha = if (highContrast) .96f else opacity)
+    val pill = (if (highContrast) Color.Black else tint).copy(alpha = if (highContrast) .96f else opacity)
+    val shape = RoundedCornerShape(radius.dp)
+    val foreground = if (!highContrast && opacity >= .65f && tint.luminance() > .55f) Color.Black else Color.White
+    val centerAccent = if (kotlin.math.abs(accent.luminance() - (if (foreground == Color.Black) tint.luminance() else 0f)) < .18f) foreground else accent
     Box(modifier.fillMaxSize()) {
         Row(
             Modifier.align(Alignment.Center)
-                .background(pill, CircleShape)
-                .border(1.dp, Color.White.copy(alpha = .18f), CircleShape)
+                .background(pill, shape)
+                .border(1.dp, foreground.copy(alpha = .18f), shape)
                 .padding(horizontal = if (compact) 4.dp else 8.dp, vertical = 3.dp),
             horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (showSkip) LuminaTransportButton(
-                Mark.SeekBack, "Back ${interval / 1000} seconds", seekable, 48.dp, Color.White,
+                Mark.SeekBack, "Back ${interval / 1000} seconds", seekable, 48.dp, foreground,
             ) { seek(player.currentPosition - interval) }
             LuminaTransportButton(
                 if (playing) Mark.Pause else Mark.Play,
                 if (playing) "Pause" else "Play",
                 player.isCommandAvailable(Player.COMMAND_PLAY_PAUSE),
-                if (compact) 48.dp else 56.dp, accent,
+                if (compact) 48.dp else 56.dp, centerAccent,
             ) {
                 if (playing) player.pause() else {
                     if (player.playbackState == Player.STATE_ENDED &&
@@ -132,7 +138,7 @@ internal fun LuminaTransport(
                 reportActivity()
             }
             if (showSkip) LuminaTransportButton(
-                Mark.SeekForward, "Forward ${interval / 1000} seconds", seekable, 48.dp, Color.White,
+                Mark.SeekForward, "Forward ${interval / 1000} seconds", seekable, 48.dp, foreground,
             ) { seek(player.currentPosition + interval) }
         }
         Column(
@@ -150,7 +156,7 @@ internal fun LuminaTransport(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(luminaTransportTime(preview), color = Color.White, style = MaterialTheme.typography.labelMedium)
-                Text(if (duration > 0) luminaTransportTime(duration) else "--:--", color = Color.White.copy(alpha = .85f),
+                Text(if (duration <= 0) "--:--" else if (remaining) "−" + luminaTransportTime((duration - preview).coerceAtLeast(0)) else luminaTransportTime(duration), color = Color.White.copy(alpha = .85f),
                     style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.End)
             }
             LuminaSeekTimeline(
@@ -158,7 +164,7 @@ internal fun LuminaTransport(
                 buffer = buffer,
                 enabled = seekable,
                 ticks = showTicks,
-                accent = accent,
+                accent = accent, lineDp = lineDp, thumbDp = thumbDp,
                 stateText = if (duration > 0) "${luminaTransportTime(preview)} of ${luminaTransportTime(duration)}" else "Unavailable",
                 onStart = { value ->
                     dragFraction = value
@@ -198,6 +204,7 @@ private fun LuminaSeekTimeline(
     ticks: Boolean,
     accent: Color,
     stateText: String,
+    lineDp: Int, thumbDp: Int,
     onStart: (Float) -> Unit,
     onMove: (Float) -> Unit,
     onEnd: (Float, Boolean) -> Unit,
@@ -253,7 +260,7 @@ private fun LuminaSeekTimeline(
         val left = inset.toPx()
         val right = (size.width - left).coerceAtLeast(left)
         val centerY = size.height * .42f
-        val lineWidth = 2.dp.toPx()
+        val lineWidth = lineDp.dp.toPx()
         fun point(progress: Float) = Offset(left + (right - left) * progress, centerY)
         drawLine(Color.White.copy(alpha = .30f), point(0f), point(1f), lineWidth, StrokeCap.Round)
         if (buffer > 0f) drawLine(Color.White.copy(alpha = .45f), point(0f), point(buffer), lineWidth, StrokeCap.Round)
@@ -271,7 +278,7 @@ private fun LuminaSeekTimeline(
                 )
             }
         }
-        if (enabled) drawCircle(accent, radius = 4.dp.toPx(), center = point(fraction))
+        if (enabled) drawCircle(accent, radius = thumbDp.dp.toPx(), center = point(fraction))
     }
 }
 

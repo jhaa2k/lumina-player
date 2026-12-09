@@ -45,6 +45,15 @@ internal data class LuminaEqProfile(
     val gains: List<Int> = List(frequencies.size) { 0 },
 )
 
+internal fun validLuminaEqBackup(raw: String): Boolean = runCatching {
+    if (raw.length > 12000) return@runCatching false
+    val json = org.json.JSONObject(raw)
+    json.length() <= 50 && json.keys().asSequence().all { key ->
+        val a = json.optJSONArray(key)
+        key.isNotBlank() && key.length <= 32 && luminaEqPresetNames.none { it.equals(key, true) } && a != null && a.length() == 5 && (0..4).all { i -> a.opt(i) is Int && a.optInt(i) in -10..10 }
+    }
+}.getOrDefault(false)
+
 private fun userEqPresets(prefs: SharedPreferences): Map<String, List<Int>> = runCatching {
     val json = org.json.JSONObject(prefs.getString("user_presets", "{}") ?: "{}")
     json.keys().asSequence().take(50).mapNotNull { key ->
