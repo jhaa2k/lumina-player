@@ -124,13 +124,18 @@ assert_playback_event 'Gesture seek committed'
 if ! adb shell uiautomator dump /sdcard/lumina-window.xml >/dev/null 2>&1 || ! adb exec-out cat /sdcard/lumina-window.xml | grep -Fq 'Lock controls'; then
   ui_tap_pulse
 fi
-tap_label 'Lock controls'
+lock_center=$(find_label 'Lock controls')
+menu_center=$(node_center 'Playback options')
+read -r lock_x lock_y <<< "$lock_center"
+read -r menu_x menu_y <<< "$menu_center"
+adb shell input tap "$lock_x" "$lock_y"
 assert_playback_event 'Controls locked'
 find_label 'Unlock controls'
 adb exec-out screencap -p > dist/screenshots/04-locked.png
 tap_label 'Unlock controls'
+# Use the position from the same, unchanged layout before the auto-hide timer expires.
+adb shell input tap "$menu_x" "$menu_y"
 assert_playback_event 'Controls unlocked'
-tap_label 'Playback options'
 tap_label 'Crop to fill'
 assert_playback_event 'Video size Crop'
 adb exec-out screencap -p > dist/screenshots/05-crop.png
