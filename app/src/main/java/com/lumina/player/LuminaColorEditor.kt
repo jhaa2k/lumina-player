@@ -33,7 +33,7 @@ internal fun LuminaColorEditor(initial: Int, onColor: (Int) -> Unit) {
                 detectTapGestures { point ->
                     val dx = point.x - size.width / 2f; val dy = point.y - size.height / 2f
                     hue = ((atan2(dy, dx) * 180f / PI.toFloat()) + 360f) % 360f
-                    saturation = (hypot(dx, dy) / (size.minDimension / 2f)).coerceIn(0f, 1f)
+                    saturation = (hypot(dx, dy) / (minOf(size.width, size.height) / 2f)).coerceIn(0f, 1f)
                     emit()
                 }
             }
@@ -42,11 +42,11 @@ internal fun LuminaColorEditor(initial: Int, onColor: (Int) -> Unit) {
                     change.consume()
                     val dx = change.position.x - size.width / 2f; val dy = change.position.y - size.height / 2f
                     hue = ((atan2(dy, dx) * 180f / PI.toFloat()) + 360f) % 360f
-                    saturation = (hypot(dx, dy) / (size.minDimension / 2f)).coerceIn(0f, 1f)
+                    saturation = (hypot(dx, dy) / (minOf(size.width, size.height) / 2f)).coerceIn(0f, 1f)
                     emit()
                 }
             }) {
-            val radius = size.minDimension / 2f
+            val radius = minOf(size.width, size.height) / 2f
             drawCircle(Brush.sweepGradient(listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red)), radius)
             drawCircle(Brush.radialGradient(listOf(Color.White, Color.Transparent), radius = radius), radius)
             val angle = hue * PI.toFloat() / 180f
