@@ -61,8 +61,10 @@ tap_label() {
   adb shell input tap $coords
 }
 wait_log() {
+  local pid
+  pid=$(adb shell pidof com.lumina.player | tr -d '\r')
   for _ in {1..15}; do
-    adb logcat -d -s LuminaPlayback:D '*:S' > "$fixture/playback.log"
+    adb logcat --pid="$pid" -d -s LuminaPlayback:D '*:S' > "$fixture/playback.log"
     if grep -Fq "$1" "$fixture/playback.log"; then echo "Verified: $1"; return; fi
     sleep 1
   done
@@ -105,6 +107,7 @@ wait_log 'Screen mode Auto → LandscapeLeft'
 sleep 1
 check_orientation 02-video-automatic-landscape landscape
 wait_log 'Overlay auto-hidden'
+sleep .5
 adb logcat -c
 start_intent -a android.intent.action.VIEW -t video/mp4 -d 'file:///data/user/0/com.lumina.player/files/portrait.mp4'
 wait_log 'Playback ready'
@@ -118,6 +121,7 @@ with open("dist/screenshots/03-video-automatic-portrait.png","rb") as img:
 PY
 )"
 wait_log 'Overlay auto-hidden'
+sleep .5
 adb shell input swipe "$((w * 2 / 3))" "$((h * 4 / 10))" "$((w * 2 / 3))" "$((h * 6 / 10))" 430
 wait_log 'Volume gesture'
 adb shell input swipe "$((w / 4))" "$((h / 2))" "$((w / 2))" "$((h / 2))" 400
