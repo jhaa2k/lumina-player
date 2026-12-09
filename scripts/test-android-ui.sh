@@ -55,6 +55,13 @@ tap_label() {
 
 find_label 'Open file'
 find_label 'Open URL'
+tap_label 'Connect to WebDAV'
+find_label 'HTTPS folder URL'
+tap_label 'Close'
+tap_label 'Library settings'
+tap_label 'Set up app lock'
+find_label 'Turn on app lock?'
+tap_label 'Cancel'
 tap_label 'Browse folders'
 find_label 'Add folder'
 adb shell input keyevent 4

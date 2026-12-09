@@ -2,7 +2,7 @@ name: Android APK
 
 on:
   push:
-    branches: [main, upgrade/lumina-pro, upgrade/lumina-pro-next]
+    branches: [main, upgrade/lumina-pro, upgrade/lumina-pro-next, upgrade/lumina-pro-privacy]
     tags: ['v*']
   pull_request:
     branches: [main]

@@ -95,7 +95,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val external = intent?.takeIf { it.action == android.content.Intent.ACTION_VIEW }?.data
-        setContent { App(external) }
+        setContent {
+            val audio = rememberProBackgroundAudio()
+            LuminaTheme(isSystemInDarkTheme()) {
+                ProAppLockGate(onLocked = audio::stop) { controls -> App(external, audio, controls) }
+            }
+        }
     }
 }
 
@@ -139,7 +144,7 @@ private fun readRecent(prefs: android.content.SharedPreferences): RecentVideo? {
 }
 
 @Composable
-fun App(external: Uri?) {
+private fun App(external: Uri?, backgroundAudio: ProBackgroundAudio, appLock: ProAppLockControls) {
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("lumina", 0) }
     var mode by remember { mutableIntStateOf(prefs.getInt("theme", 0).coerceIn(0, 2)) }
@@ -155,17 +160,19 @@ fun App(external: Uri?) {
     var sessionNonce by rememberSaveable { mutableStateOf(java.util.UUID.randomUUID().toString()) }
     var pendingOpen by remember { mutableStateOf<Triple<Uri,String,Long>?>(null) }
     var showCollections by remember { mutableStateOf(false) }
-    val backgroundAudio = rememberProBackgroundAudio()
+    var webDavActive by remember { mutableStateOf<ProWebDavPlayback?>(null) }
     val library = remember(ctx.applicationContext) { ProLibraryStore(ctx.applicationContext) }
     val scope = rememberCoroutineScope()
     val stateHolder = rememberSaveableStateHolder()
     val view = LocalView.current
+    LaunchedEffect(appLock.enabled) { if (appLock.enabled) backgroundAudio.stop() }
 
     suspend fun reloadRecent() {
         val item = library.snapshot().history.firstOrNull { it.uri?.scheme == "content" && it.resumeMs > 0 }
         recent = item?.uri?.let { RecentVideo(it, item.title, item.resumeMs, item.durationMs) }
     }
     fun start(uri: Uri, title: String, position: Long) {
+        webDavActive = null
         backgroundAudio.stop()
         sessionNonce = java.util.UUID.randomUUID().toString()
         playingTitle = title
@@ -209,14 +216,14 @@ fun App(external: Uri?) {
             val immutableTitle = playingTitle
             val immutableSession = sessionNonce
             PlayerScreen(
-                uri, immutableTitle, startPosition, privateSession,
+                uri, immutableTitle, startPosition, privateSession || webDavActive != null, webDavActive, appLock.enabled,
                 onPosition = { position, duration ->
-                    if (!privateSession) {
+                    if (!privateSession && webDavActive == null) {
                         val sampledAt = System.currentTimeMillis()
                         scope.launch { runCatching { library.record(uri, immutableTitle, position, duration, immutableSession, sampledAt) } }
                     }
                 },
-                onFavorite = if (privateSession) null else ({
+                onFavorite = if (privateSession || webDavActive != null) null else ({
                     library.toggleFavorite(uri, immutableTitle)
                 }),
                 backgroundAudio = backgroundAudio,
@@ -226,6 +233,7 @@ fun App(external: Uri?) {
                 onEnded = { if (prefs.getBoolean("pro_autonext", true)) jumpTo(queueIndex + 1) },
                 onBack = {
                     playingUri = null
+                    webDavActive = null
                     scope.launch {
                         // Let composition dispose and flush the final playback checkpoint.
                         delay(160)
@@ -234,10 +242,16 @@ fun App(external: Uri?) {
                 },
             )
         } else stateHolder.SaveableStateProvider("library") {
-            Library(mode, if (privateSession) null else recent, backgroundAudio, {
+            Library(mode, if (privateSession) null else recent, backgroundAudio, appLock, {
                 mode = it
                 prefs.edit().putInt("theme", it).apply()
             }, onCollections = { showCollections = true }, incognito = privateSession,
+                onWebDavPlay = { item ->
+                    playbackQueue = emptyList()
+                    queueIndex = -1
+                    start(item.uri, item.title, 0)
+                    webDavActive = item
+                },
                 onIncognito = {
                     privateSession = !privateSession
                     prefs.edit().putBoolean("pro_incognito", privateSession).apply()
@@ -355,8 +369,9 @@ private fun ActionMark(mark: Mark, label: String, tint: Color, onClick: () -> Un
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgroundAudio, setMode: (Int) -> Unit,
+private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgroundAudio, appLock: ProAppLockControls, setMode: (Int) -> Unit,
                     onCollections: () -> Unit, incognito: Boolean, onIncognito: () -> Unit,
+                    onWebDavPlay: (ProWebDavPlayback) -> Unit,
                     play: (Uri, String, Long) -> Unit) {
     val ctx = LocalContext.current
     val colors = MaterialTheme.colorScheme
@@ -378,6 +393,7 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
     var showSettingsBackup by remember { mutableStateOf(false) }
     var showScopedFolders by remember { mutableStateOf(false) }
     var showDownloads by remember { mutableStateOf(false) }
+    var showWebDav by remember { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         granted = it
         if (it) refresh++
@@ -440,6 +456,14 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
                                 onClick = { grid = !grid; preferences.edit().putBoolean("library_grid", grid).apply(); showTheme = false },
                             )
                             DropdownMenuItem(text = { Text("Playback defaults") }, onClick = { showTheme = false; showLibraryDefaults = true })
+                            DropdownMenuItem(text = { Text(if (appLock.enabled) "Turn off app lock" else "Set up app lock") }, onClick = {
+                                showTheme = false
+                                if (appLock.enabled) appLock.requestDisable() else appLock.requestEnable()
+                            })
+                            if (appLock.enabled) DropdownMenuItem(text = { Text("Lock app now") }, onClick = {
+                                showTheme = false
+                                appLock.lockNow()
+                            })
                             DropdownMenuItem(text = { Text("Settings backup and reset") }, onClick = { showTheme = false; showSettingsBackup = true })
                             DropdownMenuItem(text = { Text(if (incognito) "Turn off incognito" else "Start incognito") }, onClick = { showTheme = false; onIncognito() })
                             if (granted) {
@@ -494,6 +518,9 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
             item(key = "collections", span = { GridItemSpan(maxLineSpan) }) {
                 OutlinedButton(onClick = onCollections, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                     Text("History, favorites & playlists")
+                }
+                OutlinedButton(onClick = { showWebDav = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text("Connect to WebDAV")
                 }
                 if (incognito) Text("Incognito: new playback is not saved", color = colors.onSurfaceVariant)
             }
@@ -563,6 +590,7 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
     if (showLibraryDefaults) ProLibraryDefaults(preferences) { showLibraryDefaults = false }
     if (showScopedFolders) ProFoldersPanel(onOpen = { uri, title, from -> showScopedFolders = false; play(uri, title, from) },
         onDismiss = { showScopedFolders = false })
+    if (showWebDav) ProWebDavPanel(onDismiss = { showWebDav = false }, onPlay = { showWebDav = false; onWebDavPlay(it) })
     if (showDownloads) ProDownloadDialog(onDismiss = { showDownloads = false },
         onPlay = { uri, title -> showDownloads = false; play(uri, title, 0) })
     if (showSettingsBackup) ProSettingsDialog(onDismiss = { showSettingsBackup = false }, onApplied = {
@@ -825,6 +853,7 @@ private fun playerDebug(context: Context, event: String) {
 @Composable
 private fun PlayerScreen(
     uri: Uri, title: String, startPosition: Long, incognito: Boolean,
+    authenticatedSource: ProWebDavPlayback?, appLockEnabled: Boolean,
     onPosition: (Long, Long) -> Unit, onFavorite: (suspend () -> Boolean)?,
     backgroundAudio: ProBackgroundAudio,
     queue: List<String>, queueIndex: Int, onQueueJump: (Int) -> Unit,
@@ -876,7 +905,8 @@ private fun PlayerScreen(
         proNetworkConfigure(ExoPlayer.Builder(ctx), ctx, uri).build().apply {
             setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true)
             setHandleAudioBecomingNoisy(true)
-            setMediaItem(MediaItem.fromUri(uri), startPosition)
+            if (authenticatedSource != null) setMediaSource(authenticatedSource.mediaSource(), startPosition)
+            else setMediaItem(MediaItem.fromUri(uri), startPosition)
             prepare()
             playWhenReady = true
         }
@@ -960,6 +990,7 @@ private fun PlayerScreen(
         }
     }
     fun enterPip() {
+        if (appLockEnabled || authenticatedSource != null) return
         if (activity == null || !ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
             feedback("Picture-in-picture is unavailable here")
             return
@@ -1188,12 +1219,12 @@ private fun PlayerScreen(
                                         .onFailure { feedback("Could not save favorite") }
                                 }
                             })
-                            if (ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+                            if (!appLockEnabled && authenticatedSource == null && ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
                                 DropdownMenuItem(text = { Text("Picture-in-picture") }, onClick = { showPlayerMenu = false; enterPip() })
                             }
                             if (eq != null) DropdownMenuItem(text = { Text("Equalizer") }, onClick = { showPlayerMenu = false; showEq = true })
                             DropdownMenuItem(text = { Text("Gesture settings") }, onClick = { showPlayerMenu = false; showGestureSettings = true })
-                            if (!incognito && (uri.scheme in setOf("content", "file") ||
+                            if (!appLockEnabled && !incognito && (uri.scheme in setOf("content", "file") ||
                                 (uri.scheme in setOf("http", "https") && uri.encodedQuery == null && uri.userInfo == null))) {
                                 DropdownMenuItem(text = { Text("Play audio in background") }, onClick = {
                                     showPlayerMenu = false
