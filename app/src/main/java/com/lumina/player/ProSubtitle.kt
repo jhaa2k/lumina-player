@@ -23,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -310,7 +311,7 @@ fun ProSubtitleControls(
                 Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("Local SRT, WebVTT, ASS and SSA. ASS/SSA uses Lumina styles; authored layout and animations aren’t retained. To use an embedded track, remove the external file and select a track in CC.", style = MaterialTheme.typography.bodySmall)
+                Text("Local SRT, WebVTT, ASS and SSA. ASS/SSA uses Lumina styles; authored layout and animations aren’t retained. To use an embedded track, remove the external file first.", style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(enabled = pending == null, onClick = {
                     picker.launch(arrayOf("*/*"))
                 }) { Text("Choose subtitle file") }
@@ -330,6 +331,11 @@ fun ProSubtitleControls(
                     itemKey?.let { key -> prefs.edit().remove("${key}_uri").remove("${key}_encoding").remove("${key}_delay").apply() }
                 }) { Text("Remove external subtitles") }
 
+                if (!active) {
+                    Text("Embedded tracks", style = MaterialTheme.typography.titleSmall)
+                    LuminaTrackOptions(player, C.TRACK_TYPE_TEXT)
+                    HorizontalDivider()
+                }
                 ProSubtitleOptions("Encoding", encoding, proSubtitleEncodings) { selected ->
                     val chosen = candidate ?: document
                     encoding = selected

@@ -1102,7 +1102,7 @@ private fun PlayerScreen(
             }
             LuminaTransport(
                 player = player, skipSeconds = gestureSettings.skipSeconds, showTicks = controls.ticks,
-                modifier = Modifier.matchParentSize().safeDrawingPadding(),
+                modifier = Modifier.matchParentSize(),
                 accent = playerAccent, highContrast = highContrast,
                 compact = controls.compact, showTime = controls.time, showBuffered = controls.buffered,
                 onInteraction = ::showOverlay, onScrubbingChanged = { scrubbing = it },
@@ -1222,7 +1222,7 @@ private fun PlayerScreen(
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Can’t play this video", style = MaterialTheme.typography.titleMedium)
-                    Text("Check the file or network address, then try again.")
+                    Text("Check that the file is accessible and the format is supported.")
                     Button(onClick = { playbackFailed = false; player.prepare(); player.playWhenReady = true }) { Text("Retry playback") }
                 }
             }

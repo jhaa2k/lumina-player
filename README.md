@@ -1,18 +1,15 @@
 # Lumina Player
 
-Offline video player for Android with a glass-blur UI, light and dark themes, subtitles, audio tracks, equalizer and network stream support.
+An offline video player for Android. Play videos from device storage, Android file providers, SD cards and USB folders. Lumina does not request Internet access, open stream URLs, or start new downloads. Previously saved videos appear under **Saved offline videos** when found.
 
-## Included now
-- Video library from device storage (MediaStore) with thumbnails
-- Glass cards, depth shadows and blurred colour blobs (real blur on Android 12+)
-- System, light and dark theme switch, Poppins font
-- Media3 ExoPlayer: local files, HTTP(S), HLS and DASH streams
-- Built-in controller: speed, audio track and subtitle selection, embedded and sidecar tracks
-- System equalizer (per-band sliders)
-- Opens videos from other apps (VIEW intent)
+## Player
 
-## Roadmap
-Gestures (brightness, volume, seek), PiP, A-B repeat, sleep timer, subtitle styling and delay, folders view, resume position, AMOLED theme, settings screen.
+- Media3 ExoPlayer with Lumina's own thin-line controls, skip buttons and tick-marked scrubbing.
+- **Auto (match video)** selects portrait or landscape from the rendered video shape. Square clips follow the device. Manual screen direction and separate video rotation stay available.
+- Library and player both have a top-right Settings button. Customize appearance, overlay auto-hide, timeline, gestures, layout, caption styling and audio EQ.
+- Local and embedded subtitles, audio track selection, A–B repeat, playback speed, queue, sleep timer, and resume.
+- PiP, background audio for local files, snapshot and eligible clip export.
+- Android 8.0+. Codec, EQ and multitasking capabilities depend on the device.
 
 ## Build an APK from GitHub Actions
 
