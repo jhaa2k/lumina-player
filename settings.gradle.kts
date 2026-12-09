@@ -5,13 +5,13 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
-        // Maven Central's public Google mirror for the test-only JUnit graph.
-        // Restrict it to these groups so no app dependency resolution changes.
+        // Maven Central public Google mirror for groups hit by runner rate limits.
+        // Restrict it to the known test and network dependency families.
         exclusiveContent {
             forRepository {
                 maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
             }
-            filter { includeGroup("junit"); includeGroup("org.hamcrest") }
+            filter { includeGroup("junit"); includeGroup("org.hamcrest"); includeGroup("com.squareup.okhttp3"); includeGroup("com.squareup.okio") }
         }
         mavenCentral()
     }
