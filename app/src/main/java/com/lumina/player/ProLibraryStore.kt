@@ -204,11 +204,25 @@ internal class ProLibraryStore(context: Context) {
         execSQL("UPDATE history SET position=0, complete=0 WHERE media_id=?", arrayOf(mediaId))
     }
 
-    suspend fun createPlaylist(name: String): String = write {
+    private fun SQLiteDatabase.newPlaylist(name: String): String {
         val id = UUID.randomUUID().toString()
         val normalized = name.trim()
         require(normalized.length in 1..80)
         execSQL("INSERT INTO playlist(id,name,created) VALUES(?,?,?)", arrayOf(id, normalized, System.currentTimeMillis()))
+        return id
+    }
+
+    suspend fun createPlaylist(name: String): String = write { newPlaylist(name) }
+
+    suspend fun createImportedPlaylist(name: String, entries: List<Pair<Uri, String>>): String = write {
+        require(entries.size in 1..5000)
+        val id = newPlaylist(name)
+        entries.forEachIndexed { rank, (uri, title) ->
+            check(hasNetwork(uri))
+            val mediaId = mediaId(uri, title)
+            execSQL("INSERT INTO playlist_item(id,playlist_id,media_id,rank) VALUES(?,?,?,?)",
+                arrayOf(UUID.randomUUID().toString(), id, mediaId, rank))
+        }
         id
     }
     suspend fun renamePlaylist(id: String, name: String) = write {
