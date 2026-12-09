@@ -2,7 +2,7 @@
 set -euo pipefail
 mkdir -p dist/screenshots
 fixture=$(mktemp -d)
-ffmpeg -nostdin -loglevel error -f lavfi -i testsrc2=size=480x270:rate=24 -t 110 -preset ultrafast -c:v libx264 -pix_fmt yuv420p -movflags +faststart "$fixture/fixture.mp4"
+ffmpeg -nostdin -loglevel error -f lavfi -i testsrc2=size=480x270:rate=24 -f lavfi -i sine=frequency=440:sample_rate=44100 -t 110 -preset ultrafast -c:a aac -b:a 32k -c:v libx264 -pix_fmt yuv420p -movflags +faststart "$fixture/fixture.mp4"
 python3 -m http.server 8765 --bind 127.0.0.1 --directory "$fixture" > "$fixture/http.log" 2>&1 &
 server=$!
 trap 'kill "$server" 2>/dev/null || true; rm -rf "$fixture"; adb reverse --remove tcp:8765 >/dev/null 2>&1 || true' EXIT
@@ -106,6 +106,10 @@ assert_playback_event() {
   done
   cat "$fixture/playback.log" >&2
   echo "Missing playback event: $expected" >&2
+  adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' >&2 || true
+  adb logcat -d -b crash >&2 || true
+  adb shell uiautomator dump /sdcard/lumina-window.xml >&2 || true
+  adb exec-out cat /sdcard/lumina-window.xml | sed 's/></>\n</g' | tail -55 >&2 || true
   return 1
 }
 
