@@ -1,0 +1,70 @@
+name: Build signed APK
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+
+      - name: Fetch Poppins fonts
+        run: bash scripts/get-fonts.sh
+
+      - name: Prepare signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          KS="$RUNNER_TEMP/lumina.jks"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$KS"
+            SP="$KEYSTORE_PASSWORD"; KA="$KEY_ALIAS"; KP="$KEY_PASSWORD"
+          else
+            echo "::warning::No KEYSTORE_BASE64 secret found. Using a throwaway key; APKs from different runs cannot update each other. See README."
+            SP=lumina-ci; KA=lumina; KP=lumina-ci
+            keytool -genkeypair -v -keystore "$KS" -storepass "$SP" -keypass "$KP" -alias "$KA" \
+              -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Lumina Player"
+          fi
+          {
+            echo "KEYSTORE_PATH=$KS"
+            echo "KEYSTORE_PASSWORD=$SP"
+            echo "KEY_ALIAS=$KA"
+            echo "KEY_PASSWORD=$KP"
+          } >> "$GITHUB_ENV"
+
+      - name: Build release APK
+        run: gradle assembleRelease --no-daemon
+
+      - name: Name the APK
+        run: cp app/build/outputs/apk/release/app-release.apk lumina-player.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lumina-player-apk
+          path: lumina-player.apk
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: lumina-player.apk
