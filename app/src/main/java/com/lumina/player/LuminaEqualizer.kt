@@ -187,10 +187,10 @@ internal fun LuminaEqualizerSheet(session: LuminaEqSession? = null, onClose: () 
     val latestProfile by rememberUpdatedState(profile)
     val latestPending by rememberUpdatedState(pending)
     DisposableEffect(prefs) { onDispose { if (latestPending) writeEqProfile(prefs, latestProfile) } }
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    LuminaPopupPanel(onDismissRequest = onClose) {
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                .padding(start = 24.dp, end = 24.dp, bottom = 16.dp),
+            Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text("Equalizer", style = MaterialTheme.typography.headlineSmall)
@@ -272,7 +272,7 @@ internal fun LuminaEqualizerSheet(session: LuminaEqSession? = null, onClose: () 
     if (naming) {
         val clean = name.trim()
         val valid = clean.isNotEmpty() && clean.length <= 32 && (curves.keys + customPreset + saved.keys).none { it.equals(clean, true) }
-        AlertDialog(onDismissRequest = { naming = false }, title = { Text("Save equalizer preset") },
+        LuminaAlertDialog(onDismissRequest = { naming = false }, title = { Text("Save equalizer preset") },
             text = { OutlinedTextField(name, { if (it.length <= 32) name = it }, label = { Text("Unique preset name") }, singleLine = true, isError = clean.isNotEmpty() && !valid) },
             confirmButton = { TextButton(enabled = valid, onClick = {
                 saved = saved + (clean to profile.gains.toList())
@@ -281,7 +281,7 @@ internal fun LuminaEqualizerSheet(session: LuminaEqSession? = null, onClose: () 
                 naming = false
             }) { Text("Save") } }, dismissButton = { TextButton(onClick = { naming = false }) { Text("Cancel") } })
     }
-    if (deleting) AlertDialog(onDismissRequest = { deleting = false }, title = { Text("Delete preset?") },
+    if (deleting) LuminaAlertDialog(onDismissRequest = { deleting = false }, title = { Text("Delete preset?") },
         text = { Text("Remove ${profile.preset}? Current gains will remain as Custom.") },
         confirmButton = { TextButton(onClick = {
             val removed = profile.preset

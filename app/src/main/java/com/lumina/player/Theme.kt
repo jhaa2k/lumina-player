@@ -42,6 +42,9 @@ internal fun luminaAccent(index: Int, dark: Boolean): Color = when (index) {
 fun LuminaTheme(dark: Boolean, accent: Int = 0, content: @Composable () -> Unit) {
     val b = Typography()
     val typography = Typography(
+        headlineSmall = b.headlineSmall.copy(fontFamily = Poppins, fontWeight = FontWeight.SemiBold),
+        bodySmall = b.bodySmall.copy(fontFamily = Poppins),
+        labelSmall = b.labelSmall.copy(fontFamily = Poppins),
         headlineMedium = b.headlineMedium.copy(fontFamily = Poppins, fontWeight = FontWeight.SemiBold),
         titleLarge = b.titleLarge.copy(fontFamily = Poppins, fontWeight = FontWeight.SemiBold),
         titleSmall = b.titleSmall.copy(fontFamily = Poppins, fontWeight = FontWeight.Medium),
@@ -59,7 +62,7 @@ fun LuminaTheme(dark: Boolean, accent: Int = 0, content: @Composable () -> Unit)
             secondaryContainer = androidx.compose.ui.graphics.lerp(base.surface, hue, .20f),
             onSecondaryContainer = base.onSurface,
             primaryContainer = androidx.compose.ui.graphics.lerp(base.surface, hue, if (dark) .20f else .14f),
-            onPrimaryContainer = if (dark) hue else base.onSurface,
+            onPrimaryContainer = base.onSurface,
             inversePrimary = luminaAccent(accent, !dark),
         ),
         typography = typography,

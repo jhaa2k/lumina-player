@@ -18,7 +18,7 @@ import java.util.Locale
 
 @Composable
 internal fun LuminaAudioTracks(player: ExoPlayer, onClose: () -> Unit) {
-    AlertDialog(onDismissRequest = onClose, title = { Text("Audio tracks") }, text = {
+    LuminaAlertDialog(onDismissRequest = onClose, title = { Text("Audio tracks") }, text = {
         Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
             LuminaTrackOptions(player, C.TRACK_TYPE_AUDIO, onClose)
         }

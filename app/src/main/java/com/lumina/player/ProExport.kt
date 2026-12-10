@@ -259,7 +259,7 @@ fun rememberProExportControls(
         val end = parseSeconds(endText)
         val valid = start != null && end != null && start >= 0 && end <= trimDurationMs * 1_000L &&
             end - start in MIN_CLIP_US..MAX_CLIP_US
-        AlertDialog(
+        LuminaAlertDialog(
             onDismissRequest = { trimSource = null },
             title = { Text("Export MP4 clip") },
             text = {
@@ -302,7 +302,7 @@ fun rememberProExportControls(
 
     val reviewed = plan
     if (reviewed != null) {
-        AlertDialog(
+        LuminaAlertDialog(
             onDismissRequest = { plan = null },
             title = { Text("Review keyframe cut") },
             text = {
@@ -334,7 +334,7 @@ fun rememberProExportControls(
     }
 
     working?.let { label ->
-        AlertDialog(
+        LuminaAlertDialog(
             onDismissRequest = {},
             title = { Text(label) },
             text = { LinearProgressIndicator(Modifier.fillMaxWidth()) },
@@ -346,7 +346,7 @@ fun rememberProExportControls(
     }
 
     feedback?.let { message ->
-        AlertDialog(
+        LuminaAlertDialog(
             onDismissRequest = { feedback = null },
             title = { Text("Video export") },
             text = { Text(message) },

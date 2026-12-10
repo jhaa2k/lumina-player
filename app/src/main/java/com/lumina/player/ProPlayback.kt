@@ -223,7 +223,7 @@ internal fun ProPlaybackControls(player: ExoPlayer, visible: Boolean, onDismiss:
     if (!visible) return
     val customMinutes = custom.toIntOrNull()?.takeIf { it in 1..720 }
     val scrubbed = sliderSpeed.takeUnless { it.isNaN() } ?: speed
-    AlertDialog(
+    LuminaAlertDialog(
         onDismissRequest = { showCustom = false; sliderSpeed = Float.NaN; onDismiss() },
         title = { Text("Playback tools") },
         text = {

@@ -119,7 +119,7 @@ internal fun ProRotationDialog(
     onAngle: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    LuminaAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Rotate") },
         text = {

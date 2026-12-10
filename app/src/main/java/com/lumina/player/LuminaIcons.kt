@@ -21,7 +21,7 @@ internal enum class Mark {
     Play, Pause, File, Folder, Link, Settings, Search, Back, Expand, Collapse,
     Sound, Mute, Lock, Unlock, More, Rotate, Grid, List, ChevronRight, ChevronDown,
     SkipBack, SkipForward, SeekBack, SeekForward, Captions, Brightness, Equalizer,
-    Queue, Download, Check, Close, Plus, Heart, Clock, PictureInPicture, Sort, Reset
+    Queue, Download, Check, Close, Plus, Heart, Clock, PictureInPicture, Sort, Reset, Camera, Scissors, Info, Gesture, Headphones
 }
 
 /** Vector strokes in a 24-unit square; decorative because actionable icons have a labeled target. */
@@ -69,8 +69,17 @@ internal fun LuminaMark(mark: Mark, tint: Color, modifier: Modifier = Modifier.s
                 path(9,15, 15,9)
             }
             Mark.Settings -> {
-                path(10,3, 14,3, 15,6, 17,7, 20,7, 22,11, 20,13, 20,15, 21,17, 18,20, 15,19, 13,20, 12,22, 8,21, 8,18, 6,17, 3,17, 2,13, 4,11, 4,9, 3,7, 6,4, 8,5, 10,3)
-                circle(12,12,3)
+                val gear = Path()
+                for (tooth in 0 until 8) {
+                    for (i in 0 until 4) {
+                        val angle = (tooth * 45.0 + listOf(-22.5, -11.0, 11.0, 22.5)[i]) * Math.PI / 180.0
+                        val radius = if (i == 1 || i == 2) 10f else 7.8f
+                        val x = origin.x + (12f + radius * kotlin.math.cos(angle).toFloat()) * u
+                        val y = origin.y + (12f + radius * kotlin.math.sin(angle).toFloat()) * u
+                        if (tooth == 0 && i == 0) gear.moveTo(x, y) else gear.lineTo(x, y)
+                    }
+                }
+                gear.close(); drawPath(gear, tint, style = outline); circle(12,12,3)
             }
             Mark.Search -> { circle(10,10,5); path(14,14, 20,20) }
             Mark.Back -> { path(11,5, 4,12, 11,19); path(4,12, 20,12) }
@@ -85,21 +94,22 @@ internal fun LuminaMark(mark: Mark, tint: Color, modifier: Modifier = Modifier.s
             Mark.Sound -> { speaker(); arc(11,8,9,8,-65f,130f); arc(10,5,13,14,-61f,122f) }
             Mark.Mute -> { speaker(); path(17,10, 21,14); path(21,10, 17,14) }
             Mark.Lock, Mark.Unlock -> {
-                box(5,10,14,10)
-                arc(8,4,8,8,180f,180f)
-                path(16,8, 16,10); if (mark == Mark.Lock) path(8,8, 8,10)
-                path(12,14, 12,16)
+                box(5,10,14,11)
+                arc(8,3,8,8,180f,180f)
+                path(8,7, 8,10)
+                if (mark == Mark.Lock) path(16,7, 16,10)
+                path(12,14, 12,17)
             }
             Mark.More -> { dot(6,12); dot(12,12); dot(18,12) }
-            Mark.Rotate -> { arc(4,4,16,16,-65f,287f); path(4,4, 4,10, 10,10) }
+            Mark.Rotate -> { arc(3,3,18,18,180f,300f); path(3,5, 3,12, 10,12) }
             Mark.Grid -> { box(4,4,6,6,1); box(14,4,6,6,1); box(4,14,6,6,1); box(14,14,6,6,1) }
             Mark.List -> for (y in 6..18 step 6) { dot(5,y); path(9,y, 20,y) }
             Mark.ChevronRight -> path(9,5, 16,12, 9,19)
             Mark.ChevronDown -> path(5,9, 12,16, 19,9)
-            Mark.SkipBack -> { path(6,6, 6,18); path(17,6, 8,12, 17,18, closed = true) }
-            Mark.SkipForward -> { path(18,6, 18,18); path(7,6, 16,12, 7,18, closed = true) }
-            Mark.SeekBack, Mark.Reset -> { arc(4,5,16,16,205f,288f); path(4,4, 4,10, 10,10) }
-            Mark.SeekForward -> { arc(4,5,16,16,-24f,288f); path(20,4, 20,10, 14,10) }
+            Mark.SkipBack -> { path(5,5, 5,19); path(19,5, 9,12, 19,19, closed = true) }
+            Mark.SkipForward -> { path(19,5, 19,19); path(5,5, 15,12, 5,19, closed = true) }
+            Mark.SeekBack, Mark.Reset -> { arc(3,3,18,18,180f,300f); path(3,5, 3,12, 10,12) }
+            Mark.SeekForward -> { arc(3,3,18,18,0f,-300f); path(21,5, 21,12, 14,12) }
             Mark.Captions -> { box(3,5,18,14); path(6,12, 10,12); path(13,12, 18,12); path(6,15, 14,15); path(17,15, 18,15) }
             Mark.Brightness -> {
                 circle(12,12,4)
@@ -130,6 +140,11 @@ internal fun LuminaMark(mark: Mark, tint: Color, modifier: Modifier = Modifier.s
                 }
                 drawPath(heart, tint, style = outline)
             }
+            Mark.Camera -> { box(3,7,18,13); path(8,7, 9,4, 15,4, 16,7); circle(12,13,4) }
+            Mark.Scissors -> { circle(6,6,3); circle(6,18,3); path(8,8, 21,21); path(8,16, 21,3) }
+            Mark.Info -> { circle(12,12,9); dot(12,8); path(12,11, 12,16) }
+            Mark.Gesture -> { path(8,13, 8,6, 9,4, 11,4, 12,6, 12,12, 13,10, 15,10, 16,12, 18,11, 20,13, 20,16, 17,21, 11,21, 5,15, 5,13, 7,12, 9,14); }
+            Mark.Headphones -> { arc(3,3,18,18,180f,180f); box(3,11,4,8,2); box(17,11,4,8,2) }
             Mark.Clock -> { circle(12,12,8); path(12,7, 12,12, 16,14) }
             Mark.PictureInPicture -> { box(3,5,18,14); box(12,11,6,5,1) }
             Mark.Sort -> { path(4,6, 17,6); path(4,12, 13,12); path(4,18, 9,18); path(18,10, 18,19); path(15,16, 18,19, 21,16) }

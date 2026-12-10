@@ -1,0 +1,207 @@
+package com.lumina.player
+
+import android.graphics.Bitmap
+import android.view.TextureView
+import android.view.WindowManager
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+
+internal data class LuminaPopupStyle(
+    val opacity: Int = 92, val blur: Int = 0, val dim: Int = 35,
+    val radius: Int = 20, val tint: Int = 0,
+)
+internal val LocalLuminaPopupStyle = staticCompositionLocalOf<LuminaPopupStyle?> { null }
+internal class LuminaPopupHost {
+    var openCount by mutableIntStateOf(0)
+}
+internal val LocalLuminaPopupHost = staticCompositionLocalOf<LuminaPopupHost?> { null }
+internal val LocalLuminaPopupImmersive = staticCompositionLocalOf { false }
+
+@Composable
+private fun PopupLifecycle() {
+    val host = LocalLuminaPopupHost.current
+    val style = LocalLuminaPopupStyle.current
+    val view = LocalView.current
+    val immersive = LocalLuminaPopupImmersive.current
+    DisposableEffect(host) {
+        if (host != null) host.openCount++
+        onDispose { if (host != null) host.openCount = (host.openCount - 1).coerceAtLeast(0) }
+    }
+    SideEffect {
+        if (style != null) {
+            val window = (view.parent as? DialogWindowProvider)?.window
+            window?.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            window?.setDimAmount(style.dim / 100f)
+            if (immersive && window != null) {
+                WindowInsetsControllerCompat(window, window.decorView).apply {
+                    systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    hide(WindowInsetsCompat.Type.systemBars())
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun popupBackground(style: LuminaPopupStyle): Color =
+    (if (style.tint == 0) MaterialTheme.colorScheme.surface else Color(style.tint))
+
+@Composable
+private fun popupInk(style: LuminaPopupStyle): Color {
+    val bg = popupBackground(style)
+    return if (style.opacity >= 65 && bg.luminance() > .40f) Color.Black else Color.White
+}
+
+@Composable
+internal fun LuminaAlertDialog(
+    onDismissRequest: () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    title: (@Composable () -> Unit)? = null,
+    text: (@Composable () -> Unit)? = null,
+    dismissButton: (@Composable () -> Unit)? = null,
+) {
+    val style = LocalLuminaPopupStyle.current
+    if (style == null) {
+        AlertDialog(onDismissRequest = onDismissRequest, confirmButton = confirmButton,
+            title = title, text = text, dismissButton = dismissButton)
+        return
+    }
+    val ink = popupInk(style)
+    val colors = MaterialTheme.colorScheme
+    MaterialTheme(colorScheme = colors.copy(onSurface = ink, onSurfaceVariant = ink.copy(alpha = .84f))) {
+        AlertDialog(
+            onDismissRequest = onDismissRequest, confirmButton = confirmButton,
+            title = title,
+            text = { PopupLifecycle(); text?.invoke() },
+            dismissButton = dismissButton,
+            shape = RoundedCornerShape(style.radius.dp),
+            containerColor = popupBackground(style).copy(alpha = style.opacity / 100f),
+            titleContentColor = ink, textContentColor = ink,
+            tonalElevation = 0.dp,
+        )
+    }
+}
+
+/** Shared scrollable surface for the player menu and equalizer. */
+@Composable
+internal fun LuminaPopupPanel(onDismissRequest: () -> Unit, content: @Composable () -> Unit) {
+    val style = LocalLuminaPopupStyle.current
+    val colors = MaterialTheme.colorScheme
+    val ink = if (style == null) colors.onSurface else popupInk(style)
+    Dialog(onDismissRequest = onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        PopupLifecycle()
+        Box(Modifier.fillMaxWidth().safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+            Surface(Modifier.widthIn(max = 520.dp).fillMaxWidth(),
+                shape = RoundedCornerShape((style?.radius ?: 20).dp),
+                color = if (style == null) colors.surface else popupBackground(style).copy(alpha = style.opacity / 100f),
+                contentColor = ink, tonalElevation = 0.dp) {
+                MaterialTheme(colorScheme = colors.copy(onSurface = ink, onSurfaceVariant = ink.copy(alpha = .84f))) {
+                    content()
+                }
+            }
+        }
+    }
+}
+
+/** Two-pass separable box blur. Small transient frames keep this usable below Android 12. */
+internal fun luminaBlurPixels(pixels: IntArray, width: Int, height: Int, radius: Int): IntArray {
+    require(width > 0 && height > 0 && pixels.size == width * height)
+    val r = radius.coerceIn(0, 32)
+    if (r == 0) return pixels.copyOf()
+    val tmp = IntArray(pixels.size)
+    val out = IntArray(pixels.size)
+    fun pass(src: IntArray, dst: IntArray, horizontal: Boolean) {
+        val lines = if (horizontal) height else width
+        val length = if (horizontal) width else height
+        val count = 2 * r + 1
+        for (line in 0 until lines) {
+            fun index(n: Int): Int = if (horizontal) line * width + n.coerceIn(0, length - 1) else n.coerceIn(0, length - 1) * width + line
+            var a = 0; var red = 0; var g = 0; var b = 0
+            fun add(c: Int, sign: Int) {
+                a += (c ushr 24) * sign; red += ((c ushr 16) and 255) * sign
+                g += ((c ushr 8) and 255) * sign; b += (c and 255) * sign
+            }
+            for (j in -r..r) add(src[index(j)], 1)
+            for (n in 0 until length) {
+                dst[index(n)] = ((a / count) shl 24) or ((red / count) shl 16) or ((g / count) shl 8) or (b / count)
+                add(src[index(n - r)], -1); add(src[index(n + r + 1)], 1)
+            }
+        }
+    }
+    pass(pixels, tmp, true); pass(tmp, out, false)
+    return out
+}
+
+/** Only the video backdrop is blurred. Dialog text, controls and input remain sharp.
+ * Nothing is saved to disk, and callers disable snapshots in private/locked sessions.
+ */
+@Composable
+internal fun LuminaPopupBackdrop(texture: TextureView?, amount: Int, modifier: Modifier) {
+    if (texture == null || amount <= 0) return
+    val density = LocalDensity.current.density
+    var frame by remember(texture) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(texture, amount, density) {
+        while (true) {
+            if (texture.isAvailable && texture.width > 0 && texture.height > 0) {
+                val w = minOf(192, texture.width)
+                val h = (w.toDouble() * texture.height / texture.width).toInt().coerceIn(1, 256)
+                val bitmap = runCatching { texture.getBitmap(w, h) }.getOrNull()
+                if (bitmap != null) {
+                    val pixels = IntArray(w * h)
+                    try { bitmap.getPixels(pixels, 0, w, 0, 0, w, h) } finally { bitmap.recycle() }
+                    val r = (amount * density * w / texture.width).roundToInt().coerceIn(1, 32)
+                    frame = withContext(Dispatchers.Default) {
+                        val blurred = luminaBlurPixels(luminaBlurPixels(pixels, w, h, r), w, h, r)
+                        Bitmap.createBitmap(blurred, w, h, Bitmap.Config.ARGB_8888)
+                    }
+                }
+            }
+            delay(220)
+        }
+    }
+    frame?.let { Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = modifier) }
+}
+
+/** Icons are mandatory, so future playback menu actions cannot accidentally become text-only. */
+@Composable
+internal fun LuminaPlayerMenuItem(mark: Mark, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val ink = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else .38f)
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        LuminaMark(mark, ink, Modifier.size(20.dp))
+        Text(label, color = ink, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+internal fun LuminaPlayerMenuHeading(label: String) {
+    HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = .12f))
+    Text(label, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.labelMedium)
+}
