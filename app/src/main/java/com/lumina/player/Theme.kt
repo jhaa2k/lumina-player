@@ -4,6 +4,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -38,6 +39,20 @@ internal fun luminaAccent(index: Int, dark: Boolean): Color = when (index) {
     else -> if (index < 0) Color(index) else if (dark) DarkColors.primary else LightColors.primary
 }
 
+internal fun luminaContrast(a: Float, b: Float): Float = (maxOf(a, b) + .05f) / (minOf(a, b) + .05f)
+
+internal fun luminaReadableInk(background: Color): Color = if (background.luminance() >= .17913f) Color.Black else Color.White
+
+internal fun luminaReadableAccent(accent: Color, background: Color, minimum: Float = 3f): Color {
+    if (luminaContrast(accent.luminance(), background.luminance()) >= minimum) return accent
+    val ink = luminaReadableInk(background)
+    for (step in 1..10) {
+        val candidate = lerp(accent, ink, step / 10f)
+        if (luminaContrast(candidate.luminance(), background.luminance()) >= minimum) return candidate
+    }
+    return ink
+}
+
 @Composable
 fun LuminaTheme(dark: Boolean, accent: Int = 0, content: @Composable () -> Unit) {
     val b = Typography()
@@ -55,10 +70,10 @@ fun LuminaTheme(dark: Boolean, accent: Int = 0, content: @Composable () -> Unit)
         labelLarge = b.labelLarge.copy(fontFamily = Poppins, fontWeight = FontWeight.Medium),
     )
     val base = if (dark) DarkColors else LightColors
-    val hue = luminaAccent(accent, dark)
+    val hue = luminaReadableAccent(luminaAccent(accent, dark), base.surface, 4.5f)
     MaterialTheme(
         colorScheme = if (accent == 0) base else base.copy(
-            primary = hue, onPrimary = if (hue.luminance() > .42f) Color.Black else Color.White,
+            primary = hue, onPrimary = luminaReadableInk(hue),
             secondaryContainer = androidx.compose.ui.graphics.lerp(base.surface, hue, .20f),
             onSecondaryContainer = base.onSurface,
             primaryContainer = androidx.compose.ui.graphics.lerp(base.surface, hue, if (dark) .20f else .14f),

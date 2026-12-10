@@ -72,12 +72,12 @@ internal fun LuminaColorEditor(initial: Int, onColor: (Int) -> Unit) {
         }
     }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(0xFFFFFFFF, 0xFF171B1D, 0xFFC7F4A8, 0xFFD1BCFF, 0xFF9CDAFF, 0xFFFFD994, 0xFFFF8585).forEach { raw ->
+        listOf(0xFFFFFFFF, 0xFF000000, 0xFF171B1D, 0xFFC7F4A8, 0xFFD1BCFF, 0xFF9CDAFF, 0xFFFFD994, 0xFFFF8585).forEach { raw ->
             val swatch = raw.toInt()
-            Box(Modifier.size(40.dp).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+            Box(Modifier.size(48.dp).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
                 .background(Color(swatch), CircleShape).clickable { choose(swatch) }
                 .semantics { contentDescription = "Color #" + hexOf(swatch) }, contentAlignment = Alignment.Center) {
-                if (current() == swatch) LuminaMark(Mark.Check, if (android.graphics.Color.luminance(swatch) > .4f) Color.Black else Color.White)
+                if (current() == swatch) LuminaMark(Mark.Check, if (android.graphics.Color.luminance(swatch) >= .17913f) Color.Black else Color.White)
             }
         }
     }

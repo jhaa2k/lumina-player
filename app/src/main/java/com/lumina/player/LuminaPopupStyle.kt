@@ -33,6 +33,7 @@ import kotlin.math.roundToInt
 internal data class LuminaPopupStyle(
     val opacity: Int = 92, val blur: Int = 0, val dim: Int = 35,
     val radius: Int = 20, val tint: Int = 0,
+    val foreground: String = "Auto",
 )
 internal val LocalLuminaPopupStyle = staticCompositionLocalOf<LuminaPopupStyle?> { null }
 internal class LuminaPopupHost {
@@ -73,7 +74,22 @@ private fun popupBackground(style: LuminaPopupStyle): Color =
 @Composable
 private fun popupInk(style: LuminaPopupStyle): Color {
     val bg = popupBackground(style)
-    return if (style.opacity >= 65 && bg.luminance() > .40f) Color.Black else Color.White
+    return when (style.foreground) {
+        "Light" -> Color.White
+        "Dark" -> Color.Black
+        else -> if (style.opacity >= 65) luminaReadableInk(bg) else Color.White
+    }
+}
+
+@Composable
+private fun popupColors(style: LuminaPopupStyle): ColorScheme {
+    val colors = MaterialTheme.colorScheme
+    val ink = popupInk(style)
+    val bg = if (style.opacity >= 65) popupBackground(style) else Color(0xFF202521)
+    val accent = luminaReadableAccent(colors.primary, bg, 4.5f)
+    return colors.copy(onSurface = ink, onSurfaceVariant = ink.copy(alpha = .90f), primary = accent,
+        onPrimary = luminaReadableInk(accent), outline = ink.copy(alpha = .60f),
+        outlineVariant = ink.copy(alpha = .22f))
 }
 
 @Composable
@@ -91,8 +107,7 @@ internal fun LuminaAlertDialog(
         return
     }
     val ink = popupInk(style)
-    val colors = MaterialTheme.colorScheme
-    MaterialTheme(colorScheme = colors.copy(onSurface = ink, onSurfaceVariant = ink.copy(alpha = .84f))) {
+    MaterialTheme(colorScheme = popupColors(style)) {
         AlertDialog(
             onDismissRequest = onDismissRequest, confirmButton = confirmButton,
             title = title,
@@ -112,6 +127,7 @@ internal fun LuminaPopupPanel(onDismissRequest: () -> Unit, content: @Composable
     val style = LocalLuminaPopupStyle.current
     val colors = MaterialTheme.colorScheme
     val ink = if (style == null) colors.onSurface else popupInk(style)
+    val panelColors = if (style == null) colors else popupColors(style)
     Dialog(onDismissRequest = onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         PopupLifecycle()
         Box(Modifier.fillMaxWidth().safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
@@ -119,7 +135,7 @@ internal fun LuminaPopupPanel(onDismissRequest: () -> Unit, content: @Composable
                 shape = RoundedCornerShape((style?.radius ?: 20).dp),
                 color = if (style == null) colors.surface else popupBackground(style).copy(alpha = style.opacity / 100f),
                 contentColor = ink, tonalElevation = 0.dp) {
-                MaterialTheme(colorScheme = colors.copy(onSurface = ink, onSurfaceVariant = ink.copy(alpha = .84f))) {
+                MaterialTheme(colorScheme = panelColors) {
                     content()
                 }
             }

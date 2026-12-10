@@ -997,6 +997,11 @@ private fun PlayerScreen(
     }
     BackHandler { if (locked) setTouchLock(false) else onBack() }
 
+    val quickTools = listOf(controls.quick, controls.quick2).distinct().filter { it in luminaQuickOptions && it != "Off" }
+    fun quickIcon(label: String): Mark = when (label) {
+        "Captions" -> Mark.Captions; "Equalizer" -> Mark.Equalizer; "Audio" -> Mark.Sound
+        "Picture" -> Mark.Brightness; "Go to time" -> Mark.Clock; "Video info" -> Mark.Info; else -> Mark.Play
+    }
     fun openQuick(label: String) {
         showOverlay()
         when (label) {
@@ -1112,8 +1117,8 @@ private fun PlayerScreen(
             },
             modifier = if (pip || immersive) Modifier.fillMaxSize() else Modifier.fillMaxSize().safeDrawingPadding(),
         )
-        if (!pip && !locked && !incognito && !appLockEnabled && popupHost.openCount > 0 && controls.popup.blur > 0) {
-            LuminaPopupBackdrop(nativeView?.videoSurfaceView as? android.view.TextureView, controls.popup.blur, Modifier.matchParentSize())
+        if (!pip && !locked && !playbackFailed && !incognito && !appLockEnabled && popupHost.openCount > 0 && controls.popup.blur > 0) {
+            LuminaPopupBackdrop(nativeView?.videoSurfaceView as? android.view.TextureView, controls.popup.blur, if (immersive) Modifier.matchParentSize() else Modifier.matchParentSize().safeDrawingPadding())
         }
         if (!pip && !locked && !playbackFailed && controlsVisible && !popupActive) {
             if (popupHost.openCount == 0 && !incognito && !appLockEnabled && controls.blur > 0 && !highContrast) {
@@ -1148,20 +1153,23 @@ private fun PlayerScreen(
         }
         AnimatedVisibility(visible = !pip && !locked && !popupActive && (controlsVisible || playbackFailed), enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = if (highContrast) 0.98f else controls.opacity / 100f), Color.Transparent)))) {
-                Row(Modifier.fillMaxWidth().safeDrawingPadding().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.fillMaxWidth().safeDrawingPadding().padding(horizontal = 8.dp, vertical = 4.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     ActionMark(Mark.Back, "Back to library", Color.White, onBack)
                     if (controls.title) Text(title, modifier = Modifier.weight(1f).padding(horizontal = 3.dp), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium) else Spacer(Modifier.weight(1f))
-                    if (!narrowToolbar && config.screenWidthDp >= 480) listOf(controls.quick, controls.quick2).distinct().filter { it in luminaQuickOptions && it != "Off" }.forEach { label ->
-                        val mark = when (label) { "Captions" -> Mark.Captions; "Equalizer" -> Mark.Equalizer; "Audio" -> Mark.Sound; "Picture" -> Mark.Brightness; "Go to time" -> Mark.Clock; "Video info" -> Mark.File; else -> Mark.Play }
-                        ActionMark(mark, label, playerAccent) { openQuick(label) }
+                    if (!narrowToolbar && config.screenWidthDp >= 480) quickTools.forEach { label ->
+                        ActionMark(quickIcon(label), label, luminaReadableAccent(playerAccent, Color.Black)) { openQuick(label) }
                     }
                     if (!narrowToolbar) ActionMark(Mark.Rotate, "Rotate video or screen", Color.White) { showRotate = true }
                     ActionMark(Mark.Lock, "Lock controls", Color.White) { setTouchLock(true) }
                     if (!narrowToolbar) ActionMark(if (immersive) Mark.Collapse else Mark.Expand, if (immersive) "Exit fullscreen" else "Fullscreen", Color.White) { immersive = !immersive }
-                    Box {
-                        ActionMark(Mark.Settings, "Playback options", Color.White) { showOverlay(); showPlayerMenu = true }
-
+                    ActionMark(Mark.Settings, "Playback options", Color.White) { showOverlay(); showPlayerMenu = true }
+                }
+                if ((config.screenWidthDp < 480 || narrowToolbar) && quickTools.isNotEmpty()) {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                        quickTools.forEach { label -> ActionMark(quickIcon(label), label, luminaReadableAccent(playerAccent, Color.Black)) { openQuick(label) } }
                     }
+                }
                 }
             }
         }
@@ -1211,9 +1219,8 @@ private fun PlayerScreen(
             Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
                 fun closeMenu() { showPlayerMenu = false; showOverlay() }
                 LuminaPlayerMenuItem(Mark.Settings, "Customize controls") { closeMenu(); showCustomize = true }
-                if (config.screenWidthDp < 480 || narrowToolbar) listOf(controls.quick, controls.quick2).distinct().filter { it in luminaQuickOptions && it != "Off" }.forEach { label ->
-                    val icon = when (label) { "Captions" -> Mark.Captions; "Equalizer" -> Mark.Equalizer; "Audio" -> Mark.Sound; "Picture" -> Mark.Brightness; "Go to time" -> Mark.Clock; "Video info" -> Mark.Info; else -> Mark.Play }
-                    LuminaPlayerMenuItem(icon, "Quick: $label") { closeMenu(); openQuick(label) }
+                if (config.screenWidthDp < 480 || narrowToolbar) quickTools.forEach { label ->
+                    LuminaPlayerMenuItem(quickIcon(label), "Quick: $label") { closeMenu(); openQuick(label) }
                 }
                 LuminaPlayerMenuHeading("Playback")
                 LuminaPlayerMenuItem(Mark.Play, "Playback tools") { closeMenu(); showProPlayback = true }
@@ -1299,7 +1306,7 @@ private fun PlayerScreen(
             }
         }, confirmButton = { TextButton(onClick = { showPictureSound = false }) { Text("Done") } })
     }
-    if (showQueue && queue.isNotEmpty()) LuminaAlertDialog(
+    if (showQueue && !pip && queue.isNotEmpty()) LuminaAlertDialog(
         onDismissRequest = { showQueue = false }, title = { Text("Playlist queue") },
         text = { Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
             queue.forEachIndexed { index, name -> TextButton(onClick = { showQueue = false; onQueueJump(index) }) {
