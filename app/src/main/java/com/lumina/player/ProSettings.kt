@@ -65,6 +65,7 @@ private val proBackupGroups = listOf(
         number("popup_blur", "Pop-up blur", 0, 0..24),
         number("popup_dim", "Pop-up dim", 35, 0..100),
         number("popup_radius", "Pop-up corners", 20, 0..32),
+        choice("popup_foreground", "Pop-up text and icons", "Auto", "Light", "Dark"),
         ProSetting("popup_tint", "Pop-up background color", 0) { it is Int && (it == 0 || it < 0) },
         ProSetting("overlay_accent", "Player accent", 0) { it is Int && (it in 0..3 || it < 0) },
         number("overlay_tint", "Overlay tint", 0xFF171B1D.toInt(), Int.MIN_VALUE..-1),

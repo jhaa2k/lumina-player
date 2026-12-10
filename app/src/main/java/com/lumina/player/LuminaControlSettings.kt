@@ -41,7 +41,8 @@ internal fun luminaControlOptions(prefs: SharedPreferences) = LuminaControlOptio
     prefs.getInt("overlay_line", 2).coerceIn(1, 6), prefs.getInt("overlay_thumb", 4).coerceIn(3, 9),
     prefs.getString("overlay_quick2", "Off") ?: "Off",
     LuminaPopupStyle(prefs.getInt("popup_opacity", 92).coerceIn(0, 100), prefs.getInt("popup_blur", 0).coerceIn(0, 24),
-        prefs.getInt("popup_dim", 35).coerceIn(0, 100), prefs.getInt("popup_radius", 20).coerceIn(0, 32), prefs.getInt("popup_tint", 0)),
+        prefs.getInt("popup_dim", 35).coerceIn(0, 100), prefs.getInt("popup_radius", 20).coerceIn(0, 32), prefs.getInt("popup_tint", 0),
+        prefs.getString("popup_foreground", "Auto")?.takeIf { it in listOf("Auto", "Light", "Dark") } ?: "Auto"),
 )
 
 internal fun SharedPreferences.saveLuminaControls(options: LuminaControlOptions) {
@@ -54,7 +55,7 @@ internal fun SharedPreferences.saveLuminaControls(options: LuminaControlOptions)
         .putBoolean("overlay_skip", options.skip).putBoolean("overlay_remaining", options.remaining).putBoolean("overlay_title", options.title)
         .putInt("overlay_line", options.timeline).putInt("overlay_thumb", options.thumb).putString("overlay_quick2", options.quick2)
         .putInt("popup_opacity", options.popup.opacity).putInt("popup_blur", options.popup.blur).putInt("popup_dim", options.popup.dim)
-        .putInt("popup_radius", options.popup.radius).putInt("popup_tint", options.popup.tint).apply()
+        .putInt("popup_radius", options.popup.radius).putInt("popup_tint", options.popup.tint).putString("popup_foreground", options.popup.foreground).apply()
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -97,7 +98,7 @@ internal fun LuminaOverlaySettings(
     val accentLabels = listOf("App theme", "Violet", "Ocean", "Amber", "Custom")
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         accentLabels.forEachIndexed { i, label ->
-            FilterChip((if (options.accent < 0) 4 else options.accent) == i, { onChange(options.copy(accent = if (i == 4) 0xFFC7F4A8.toInt() else i)) }, { Text(label) })
+            FilterChip((if (options.accent < 0) 4 else options.accent) == i, { onChange(options.copy(accent = if (i == 4) options.accent.takeIf { it < 0 } ?: 0xFFC7F4A8.toInt() else i)) }, { Text(label) })
         }
     }
     if (options.accent < 0) LuminaColorEditor(options.accent) { onChange(options.copy(accent = it)) }
@@ -133,12 +134,16 @@ private fun ControlSwitch(label: String, enabled: Boolean, update: (Boolean) -> 
 @Composable
 internal fun LuminaOverlayDialog(options: LuminaControlOptions, onChange: (LuminaControlOptions) -> Unit, onClose: () -> Unit) {
     var panel by remember { mutableIntStateOf(0) }
+    val scroll = rememberScrollState()
+    LaunchedEffect(panel) { scroll.scrollTo(0) }
     LuminaAlertDialog(onDismissRequest = onClose, title = { Text("Customize player") }, text = {
-        Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.heightIn(max = 400.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Controls", "Pop-ups").forEachIndexed { i, label -> FilterChip(panel == i, { panel = i }, { Text(label) }) }
             }
-            if (panel == 0) LuminaOverlaySettings(options, onChange) else LuminaPopupPreferences(options.popup) { onChange(options.copy(popup = it)) }
+            Column(Modifier.weight(1f, fill = false).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (panel == 0) LuminaOverlaySettings(options, onChange) else LuminaPopupPreferences(options.popup) { onChange(options.copy(popup = it)) }
+            }
         }
     }, confirmButton = { TextButton(onClose) { Text("Done") } })
 }
@@ -147,6 +152,13 @@ internal fun LuminaOverlayDialog(options: LuminaControlOptions, onChange: (Lumin
 internal fun LuminaPopupPreferences(style: LuminaPopupStyle, onChange: (LuminaPopupStyle) -> Unit) {
     Text("Player pop-up appearance", style = MaterialTheme.typography.titleMedium)
     Text("Applies to settings, subtitles, equalizer, audio tracks, rotation, playback tools and other player dialogs. Independent of the video controls.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("Appearance presets", style = MaterialTheme.typography.labelLarge)
+    val presets = listOf("Default" to LuminaPopupStyle(), "Glass" to LuminaPopupStyle(58, 16, 18, 20, 0xFF171B1D.toInt()),
+        "Cinema" to LuminaPopupStyle(80, 8, 55, 16, 0xFF101512.toInt()), "Solid" to LuminaPopupStyle(100, 0, 35, 12, 0),
+        "Clear" to LuminaPopupStyle(20, 0, 45, 12, 0xFF101512.toInt()))
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        presets.forEach { (label, preset) -> FilterChip(style == preset, { onChange(preset) }, { Text(label) }) }
+    }
     Text("Panel opacity · ${style.opacity}%")
     LuminaRulerSlider(style.opacity.toFloat(), { onChange(style.copy(opacity = it.toInt())) }, valueRange = 0f..100f)
     Text("Video backdrop blur · ${style.blur} dp")
@@ -161,6 +173,11 @@ internal fun LuminaPopupPreferences(style: LuminaPopupStyle, onChange: (LuminaPo
         FilterChip(style.tint != 0, { onChange(style.copy(tint = if (style.tint == 0) 0xFF171B1D.toInt() else style.tint)) }, { Text("Custom color") })
     }
     if (style.tint != 0) LuminaColorEditor(style.tint) { onChange(style.copy(tint = it)) }
+    Text("Text and icon color", style = MaterialTheme.typography.labelLarge)
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("Auto", "Light", "Dark").forEach { mode -> FilterChip(style.foreground == mode, { onChange(style.copy(foreground = mode)) }, { Text(mode) }) }
+    }
+    Text("Auto adjusts to solid panel colors. For transparent panels choose a readable text color.", style = MaterialTheme.typography.bodySmall)
     var preview by remember { mutableStateOf(false) }
     OutlinedButton(onClick = { preview = true }, modifier = Modifier.fillMaxWidth()) { Text("Preview pop-up") }
     if (preview) CompositionLocalProvider(LocalLuminaPopupStyle provides style) {

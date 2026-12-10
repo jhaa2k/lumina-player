@@ -108,8 +108,10 @@ internal fun LuminaTransport(
     val scrim = Color.Black.copy(alpha = if (highContrast) .96f else opacity)
     val pill = (if (highContrast) Color.Black else tint).copy(alpha = if (highContrast) .96f else opacity)
     val shape = RoundedCornerShape(radius.dp)
-    val foreground = if (!highContrast && opacity >= .65f && tint.luminance() > .55f) Color.Black else Color.White
-    val centerAccent = if (kotlin.math.abs(accent.luminance() - (if (foreground == Color.Black) tint.luminance() else 0f)) < .18f) foreground else accent
+    val centerBackground = if (!highContrast && opacity >= .65f) tint else Color.Black
+    val foreground = luminaReadableInk(centerBackground)
+    val centerAccent = luminaReadableAccent(accent, centerBackground)
+    val timelineAccent = luminaReadableAccent(accent, Color.Black)
     Box(modifier.fillMaxSize()) {
         Row(
             Modifier.align(Alignment.Center)
@@ -164,7 +166,7 @@ internal fun LuminaTransport(
                 buffer = buffer,
                 enabled = seekable,
                 ticks = showTicks,
-                accent = accent, lineDp = lineDp, thumbDp = thumbDp,
+                accent = timelineAccent, lineDp = lineDp, thumbDp = thumbDp,
                 stateText = if (duration > 0) "${luminaTransportTime(preview)} of ${luminaTransportTime(duration)}" else "Unavailable",
                 onStart = { value ->
                     dragFraction = value

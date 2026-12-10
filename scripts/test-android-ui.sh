@@ -90,7 +90,7 @@ adb shell wm size 880x1956
 adb shell settings put system font_scale 1.3
 start_intent -a android.intent.action.MAIN
 tap_label 'Library settings'
-find_label 'Make Lumina yours'
+find_label 'Personalize Lumina'
 tap_label 'Appearance'
 find_label 'Theme'
 if node_center 'Resume' >/dev/null 2>&1; then exit 1; fi
@@ -107,7 +107,7 @@ find_label 'Open file'
 find_label 'Browse folders'
 if grep -Eq 'Open URL|Connect to WebDAV' "$fixture/window.xml"; then exit 1; fi
 tap_label 'Library settings'
-find_label 'Make Lumina yours'
+find_label 'Personalize Lumina'
 adb exec-out screencap -p > dist/screenshots/01-settings-hub.png
 tap_label 'Appearance'
 tap_label 'Violet'
@@ -156,7 +156,15 @@ rotate=$(node_center 'Rotate video or screen')
 adb shell input tap $gear
 tap_label 'Customize controls'
 find_label 'Tick marks on sliders'
+if node_center 'Seek timeline' >/dev/null 2>&1; then echo 'Transport was exposed behind the modal' >&2; exit 1; fi
+echo 'Verified: Player transport is not exposed behind Customize player'
+tap_label 'Pop-ups'
+find_label 'Panel opacity · 92%'
+find_label 'Video backdrop blur · 0 dp'
+adb exec-out screencap -p > dist/screenshots/05-popup-controls.png
 tap_label 'Done'
+find_label 'Seek timeline'
+echo 'Verified: Player transport returns after closing Customize player'
 adb shell input tap $lock
 wait_log 'Controls locked'
 tap_label 'Unlock controls'
