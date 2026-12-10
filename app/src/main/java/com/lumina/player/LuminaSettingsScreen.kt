@@ -60,7 +60,7 @@ internal fun LuminaSettingsScreen(
             }
             HorizontalDivider(color = colors.outlineVariant.copy(alpha = .6f))
             scrollStates.SaveableStateProvider(current?.name ?: "root") {
-                Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+                Column(Modifier.fillMaxWidth().weight(1f).luminaEnter(current?.name ?: "root").verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     @Suppress("UNUSED_VARIABLE") val refreshToken = generation
                     when (current) {
@@ -68,6 +68,9 @@ internal fun LuminaSettingsScreen(
 
                         LuminaPage.Appearance -> LuminaSection {
                             LuminaChoices("Theme", listOf("System", "Light", "Dark"), mode, setMode)
+                            val motionModes = listOf("Smooth", "Fast", "Off")
+                            LuminaChoices("UI transitions", motionModes, motionModes.indexOf(prefs.getString("ui_motion", "Smooth")).coerceAtLeast(0)) { string("ui_motion", motionModes[it]) }
+                            Text("Fast reduces animation time; Off disables Lumina custom transitions.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                             val accents = listOf("Meadow", "Violet", "Ocean", "Amber", "Custom")
                             val selected = prefs.getInt("appearance_accent", 0)
                             LuminaChoices("Accent", accents, if (selected < 0) 4 else selected) {

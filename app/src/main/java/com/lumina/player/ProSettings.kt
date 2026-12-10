@@ -49,6 +49,7 @@ private data class ProSettingsGroup(
 private val proBackupGroups = listOf(
     ProSettingsGroup("player", "lumina", listOf(
         number("theme", "Appearance", 0, 0..2),
+        choice("ui_motion", "UI transitions", "Smooth", "Fast", "Off"),
         ProSetting("appearance_accent", "Accent color", 0) { it is Int && (it in 0..3 || it < 0) },
         number("appearance_custom", "Custom accent", 0xFFC7F4A8.toInt(), Int.MIN_VALUE..-1),
         choice("screen_default", "Screen rotation", "Auto", "Device", "Portrait", "LandscapeLeft", "LandscapeRight"),
