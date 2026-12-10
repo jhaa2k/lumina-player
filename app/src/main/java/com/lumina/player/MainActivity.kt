@@ -34,6 +34,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.Brush
@@ -102,7 +103,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-data class Video(val id: Long, val uri: Uri, val name: String, val durationMs: Long, val size: Long, val folder: String)
+data class Video(val id: Long, val uri: Uri, val name: String, val durationMs: Long, val size: Long, val folder: String, val modified: Long = 0L)
 
 private fun perm() = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_VIDEO
 else Manifest.permission.READ_EXTERNAL_STORAGE
@@ -115,12 +116,12 @@ private fun loadVideos(c: Context): List<Video> {
     val col = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
     val proj = listOf(
         MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME,
-        MediaStore.Video.Media.DURATION, MediaStore.Video.Media.SIZE,
+        MediaStore.Video.Media.DURATION, MediaStore.Video.Media.SIZE, MediaStore.Video.Media.DATE_MODIFIED,
     ).plus(if (Build.VERSION.SDK_INT >= 29) listOf(MediaStore.Video.Media.BUCKET_DISPLAY_NAME) else emptyList()).toTypedArray()
     c.contentResolver.query(col, proj, null, null, "${MediaStore.Video.Media.DATE_ADDED} DESC")?.use {
         while (it.moveToNext()) {
             val id = it.getLong(0)
-            out += Video(id, ContentUris.withAppendedId(col, id), it.getString(1) ?: "Video", it.getLong(2), it.getLong(3), if (it.columnCount > 4) it.getString(4) ?: "Other" else "On this device")
+            out += Video(id, ContentUris.withAppendedId(col, id), it.getString(1) ?: "Video", it.getLong(2), it.getLong(3), if (it.columnCount > 5) it.getString(5) ?: "Other" else "On this device", it.getLong(4))
         }
     }
     return out
@@ -211,15 +212,17 @@ private fun App(external: Uri?, backgroundAudio: ProBackgroundAudio, appLock: Pr
         }
     }
     var ruler by remember { mutableStateOf(prefs.getBoolean("overlay_ticks", true)) }
+    var motion by remember { mutableStateOf(prefs.getString("ui_motion", "Smooth") ?: "Smooth") }
     DisposableEffect(prefs) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == "overlay_ticks") ruler = prefs.getBoolean("overlay_ticks", true)
+            if (key == "ui_motion") motion = prefs.getString("ui_motion", "Smooth") ?: "Smooth"
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     LuminaTheme(dark, accent) {
-        CompositionLocalProvider(LocalLuminaRuler provides ruler) {
+        CompositionLocalProvider(LocalLuminaRuler provides ruler, LocalLuminaMotion provides motion) {
         val uri = playingUri?.let(Uri::parse)
         if (uri != null) key(uri, sessionNonce) {
             val immutableTitle = playingTitle
@@ -572,18 +575,12 @@ private fun VideoLabel(v: Video, modifier: Modifier, showFolder: Boolean = false
 private fun VideoArtwork(v: Video, modifier: Modifier = Modifier.fillMaxWidth()) {
     val ctx = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    val bmp by produceState<Bitmap?>(null, v.uri) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                if (Build.VERSION.SDK_INT >= 29) ctx.contentResolver.loadThumbnail(v.uri, Size(400, 250), null)
-                else @Suppress("DEPRECATION") MediaStore.Video.Thumbnails.getThumbnail(
-                    ctx.contentResolver, v.id, MediaStore.Video.Thumbnails.MINI_KIND, null)
-            }.getOrNull()
-        }
+    val bmp by produceState<Bitmap?>(null, v.uri, v.modified, v.size) {
+        value = LuminaThumbnailCache.load(ctx.applicationContext, v)
     }
     Box(modifier.aspectRatio(16f / 10f).background(Brush.linearGradient(listOf(colors.primaryContainer, colors.surfaceVariant)))) {
         val thumbnail = bmp
-        if (thumbnail != null) Image(thumbnail.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (thumbnail != null) Image(remember(thumbnail) { thumbnail.asImageBitmap() }, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Box(Modifier.align(Alignment.Center).size(36.dp).clip(RoundedCornerShape(11.dp)).background(colors.primary), contentAlignment = Alignment.Center) {
             LuminaMark(Mark.Play, colors.onPrimary)
         }
@@ -842,8 +839,11 @@ private fun PlayerScreen(
         hud = PlaybackHud(label, progress)
         hudRevision++
     }
+    val lastCheckpoint = remember(player) { arrayOfNulls<Pair<Long, Long>>(1) }
     fun savePosition() {
-        if (player.isCurrentMediaItemSeekable && player.duration > 0) publishPosition(player.currentPosition, player.duration)
+        if (incognito || !player.isCurrentMediaItemSeekable || player.duration <= 0) return
+        val checkpoint = player.currentPosition to player.duration
+        if (lastCheckpoint[0] != checkpoint) { lastCheckpoint[0] = checkpoint; publishPosition(checkpoint.first, checkpoint.second) }
     }
     fun seekTo(target: Long) {
         if (!player.isCurrentMediaItemSeekable || player.duration <= 0L) {
@@ -879,7 +879,7 @@ private fun PlayerScreen(
     }
     LaunchedEffect(player) {
         if (!incognito) while (true) {
-            delay(700)
+            delay(5000)
             if (player.isPlaying) savePosition()
         }
     }
@@ -902,6 +902,7 @@ private fun PlayerScreen(
     val toolsOpen = showPlayerMenu || showEq || showRotate || showProPlayback || showProSubtitle ||
         showQueue || showPictureSound || showGestureSettings || showCustomize || showAudioTracks || showGoTo || showVideoInfo
     val popupActive = toolsOpen || popupHost.openCount > 0
+    val motionMs = luminaMotionMillis(LocalLuminaMotion.current)
     LaunchedEffect(controlsVisible, controlsPulse, activelyPlaying, scrubbing, controls, popupActive, pip) {
         if (controls.hideSeconds > 0 && controlsVisible && !popupActive && !scrubbing && !pip && (activelyPlaying || !controls.paused)) {
             delay(controls.hideSeconds * 1000L)
@@ -1118,11 +1119,11 @@ private fun PlayerScreen(
             modifier = if (pip || immersive) Modifier.fillMaxSize() else Modifier.fillMaxSize().safeDrawingPadding(),
         )
         if (!pip && !locked && !playbackFailed && !incognito && !appLockEnabled && popupHost.openCount > 0 && controls.popup.blur > 0) {
-            LuminaPopupBackdrop(nativeView?.videoSurfaceView as? android.view.TextureView, controls.popup.blur, if (immersive) Modifier.matchParentSize() else Modifier.matchParentSize().safeDrawingPadding())
+            LuminaPopupBackdrop(nativeView?.videoSurfaceView as? android.view.TextureView, controls.popup.blur, activelyPlaying, if (immersive) Modifier.matchParentSize() else Modifier.matchParentSize().safeDrawingPadding())
         }
         if (!pip && !locked && !playbackFailed && controlsVisible && !popupActive) {
             if (popupHost.openCount == 0 && !incognito && !appLockEnabled && controls.blur > 0 && !highContrast) {
-                LuminaVideoBackdrop(nativeView?.videoSurfaceView as? android.view.TextureView, controls.blur, controls.compact || shortPlayer, controls.skip, controls.radius, Modifier.matchParentSize())
+                LuminaVideoBackdrop(nativeView?.videoSurfaceView as? android.view.TextureView, controls.blur, controls.compact || shortPlayer, controls.skip, controls.radius, activelyPlaying, Modifier.matchParentSize())
             }
             if (gestureSettings.master && gestureSettings.singleTap) {
                 Box(Modifier.matchParentSize().clickable(
@@ -1151,7 +1152,7 @@ private fun PlayerScreen(
                 }
             }
         }
-        AnimatedVisibility(visible = !pip && !locked && !popupActive && (controlsVisible || playbackFailed), enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(visible = !pip && !locked && !popupActive && (controlsVisible || playbackFailed), enter = fadeIn(tween(motionMs)), exit = fadeOut(tween(motionMs.coerceAtMost(120)))) {
             Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = if (highContrast) 0.98f else controls.opacity / 100f), Color.Transparent)))) {
                 Column(Modifier.fillMaxWidth().safeDrawingPadding().padding(horizontal = 8.dp, vertical = 4.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

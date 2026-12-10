@@ -22,21 +22,22 @@ import kotlinx.coroutines.delay
 
 /** Optional low-res video-only snapshot for frosted toolbar, transport and timeline. Never persisted. */
 @Composable
-internal fun LuminaVideoBackdrop(texture: TextureView?, blur: Int, compact: Boolean, skip: Boolean, radius: Int, modifier: Modifier) {
+internal fun LuminaVideoBackdrop(texture: TextureView?, blur: Int, compact: Boolean, skip: Boolean, radius: Int, playing: Boolean, modifier: Modifier) {
     if (Build.VERSION.SDK_INT < 31 || texture == null || blur <= 0) return
     var frame by remember(texture) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(texture) {
+    LaunchedEffect(texture, playing) {
         while (true) {
             if (texture.isAvailable && texture.width > 0 && texture.height > 0) {
                 val width = minOf(240, texture.width)
                 val height = (width.toDouble() * texture.height / texture.width).toInt().coerceIn(1, 320)
                 frame = runCatching { texture.getBitmap(width, height) }.getOrNull()
             }
-            delay(180)
+            if (!playing && frame != null) break
+            delay(220)
         }
     }
     val bitmap = frame ?: return
-    Image(bitmap.asImageBitmap(), contentDescription = null, contentScale = ContentScale.FillBounds,
+    Image(remember(bitmap) { bitmap.asImageBitmap() }, contentDescription = null, contentScale = ContentScale.FillBounds,
         modifier = modifier.drawWithContent {
             val top = 52.dp.toPx()
             val bottom = (if (compact) 64 else 76).dp.toPx()

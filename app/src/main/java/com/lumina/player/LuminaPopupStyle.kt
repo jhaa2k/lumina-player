@@ -131,7 +131,7 @@ internal fun LuminaPopupPanel(onDismissRequest: () -> Unit, content: @Composable
     Dialog(onDismissRequest = onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         PopupLifecycle()
         Box(Modifier.fillMaxWidth().safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-            Surface(Modifier.widthIn(max = 520.dp).fillMaxWidth(),
+            Surface(Modifier.widthIn(max = 520.dp).fillMaxWidth().luminaEnter(Unit),
                 shape = RoundedCornerShape((style?.radius ?: 20).dp),
                 color = if (style == null) colors.surface else popupBackground(style).copy(alpha = style.opacity / 100f),
                 contentColor = ink, tonalElevation = 0.dp) {
@@ -176,11 +176,11 @@ internal fun luminaBlurPixels(pixels: IntArray, width: Int, height: Int, radius:
  * Nothing is saved to disk, and callers disable snapshots in private/locked sessions.
  */
 @Composable
-internal fun LuminaPopupBackdrop(texture: TextureView?, amount: Int, modifier: Modifier) {
+internal fun LuminaPopupBackdrop(texture: TextureView?, amount: Int, playing: Boolean, modifier: Modifier) {
     if (texture == null || amount <= 0) return
     val density = LocalDensity.current.density
     var frame by remember(texture) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(texture, amount, density) {
+    LaunchedEffect(texture, amount, density, playing) {
         while (true) {
             if (texture.isAvailable && texture.width > 0 && texture.height > 0) {
                 val w = minOf(192, texture.width)
@@ -196,10 +196,11 @@ internal fun LuminaPopupBackdrop(texture: TextureView?, amount: Int, modifier: M
                     }
                 }
             }
+            if (!playing && frame != null) break
             delay(220)
         }
     }
-    frame?.let { Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = modifier) }
+    frame?.let { Image(remember(it) { it.asImageBitmap() }, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = modifier) }
 }
 
 /** Icons are mandatory, so future playback menu actions cannot accidentally become text-only. */

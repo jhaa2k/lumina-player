@@ -89,10 +89,10 @@ internal fun LuminaTransport(
     DisposableEffect(player) {
         onDispose { if (dragFraction != null) reportScrub(false) }
     }
-    LaunchedEffect(player, showBuffered) {
-        while (true) {
+    LaunchedEffect(player, showBuffered, playing) {
+        if (playing) while (true) {
             sample()
-            delay(if (player.isPlaying) 250L else 1000L)
+            delay(200L)
         }
     }
     fun seek(target: Long): Boolean {
