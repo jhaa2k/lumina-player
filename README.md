@@ -15,6 +15,19 @@ An offline video player for Android. Play videos from device storage, Android fi
 
 Open **Actions → Android APK → Run workflow** and pick `main`. Pushes to `main` and pull requests also run the build. When it passes, open the run and download the **lumina-player-apk** artifact, then extract `lumina-player-debug.apk`. The APK is debug-signed for testing; it is not an update for a release-signed install.
 
+## Offline library
+
+Lumina opens on **Folders**. Switch to **Videos** for a flat list, or open a folder
+to play its videos in order. Folder menus pin folders or hide them from Lumina
+without deleting files. **Filters → Show hidden folders** lets you find and restore
+them. Folder grouping uses the storage volume and path, not just the visible name.
+
+Use **Sort** for folder or file ordering, **Filters** for duration, quality,
+orientation, file size, format, changed date and search scope, and the grid icon
+to change layout. **Library actions → Library display** controls density,
+thumbnail badges, metadata and folder playback. A video's menu shows its details
+and opens the Android share sheet. Playback stays offline.
+
 ## Build locally
 
 With JDK 17, Gradle 8.7, and Android SDK 34 installed:
