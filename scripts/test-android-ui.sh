@@ -122,6 +122,33 @@ adb shell am instrument -w com.lumina.player/.LibraryFixtureInstrumentation | te
 grep -F 'Published 2 fixture videos' "$fixture/seed.log"
 start_intent -a android.intent.action.MAIN
 find_label 'Folders'
+find_label 'Switch to grid'
+find_label 'Lumina-QA'
+check_library_theme() {
+  local theme="$1" expected="$2"
+  tap_label 'Library settings'
+  tap_label 'Appearance'
+  tap_label "$theme"
+  tap_label 'Back to settings'
+  tap_label 'Back from settings'
+  find_label 'Lumina-QA'
+  local shot="dist/screenshots/07-library-$theme.png"
+  adb exec-out screencap -p > "$shot"
+  python3 - "$shot" "$expected" <<'PY'
+import subprocess
+import sys
+shot, expected = sys.argv[1:]
+pixels = subprocess.check_output([
+    "ffmpeg", "-v", "error", "-i", shot, "-vf", "crop=2:2:2:220,format=rgb24",
+    "-frames:v", "1", "-f", "rawvideo", "-"
+])
+rgb = pixels[:3].hex()
+assert rgb == expected, f"{shot}: expected {expected}, got {rgb}"
+print(f"{shot} uses #{rgb}")
+PY
+}
+check_library_theme Dark 121212
+check_library_theme Light f5f6f2
 tap_label 'Lumina-QA'
 find_label 'library-portrait.mp4'
 adb exec-out screencap -p > dist/screenshots/06-folder-library.png

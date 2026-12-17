@@ -2,6 +2,7 @@ package com.lumina.player
 
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.lerp
@@ -18,10 +19,13 @@ val Poppins = FontFamily(
 private val DarkColors = darkColorScheme(
     primary = Color(0xFFC7F4A8), onPrimary = Color(0xFF142018),
     primaryContainer = Color(0xFF273C2C), onPrimaryContainer = Color(0xFFD9F8C6),
-    background = Color(0xFF101512), onBackground = Color(0xFFF0F5EF),
-    surface = Color(0xFF1B231E), onSurface = Color(0xFFEFF5F0),
-    surfaceVariant = Color(0xFF28342D), onSurfaceVariant = Color(0xFFBDCBC0),
-    outline = Color(0xFF8B9D90), outlineVariant = Color(0xFF3B4B40),
+    background = Color(0xFF121212), onBackground = Color.White,
+    surface = Color(0xFF191919), onSurface = Color.White,
+    surfaceVariant = Color(0xFF262626), onSurfaceVariant = Color(0xFFB0B3B8),
+    surfaceContainer = Color(0xFF202020), surfaceContainerLow = Color(0xFF191919),
+    surfaceContainerHigh = Color(0xFF262626), surfaceContainerHighest = Color(0xFF303030),
+    surfaceContainerLowest = Color(0xFF121212),
+    outline = Color(0xFF85888C), outlineVariant = Color(0xFF36383B),
 )
 private val LightColors = lightColorScheme(
     primary = Color(0xFF275940), onPrimary = Color.White,
@@ -81,6 +85,8 @@ fun LuminaTheme(dark: Boolean, accent: Int = 0, content: @Composable () -> Unit)
             inversePrimary = luminaAccent(accent, !dark),
         ),
         typography = typography,
-        content = content,
+        content = {
+            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface, content = content)
+        },
     )
 }

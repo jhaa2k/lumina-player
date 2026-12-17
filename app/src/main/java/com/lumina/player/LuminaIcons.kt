@@ -19,7 +19,7 @@ import androidx.compose.ui.unit.dp
 
 internal enum class Mark {
     Play, Pause, File, Folder, Link, Settings, Search, Back, Expand, Collapse,
-    Sound, Mute, Lock, Unlock, More, Rotate, Grid, List, ChevronRight, ChevronDown,
+    Sound, Mute, Lock, Unlock, More, MoreVertical, Rotate, Grid, List, ChevronRight, ChevronDown,
     SkipBack, SkipForward, SeekBack, SeekForward, Captions, Brightness, Equalizer,
     Queue, Download, Check, Close, Plus, Heart, Clock, PictureInPicture, Sort, Reset, Camera, Scissors, Info, Gesture, Headphones
 }
@@ -101,6 +101,7 @@ internal fun LuminaMark(mark: Mark, tint: Color, modifier: Modifier = Modifier.s
                 path(12,14, 12,17)
             }
             Mark.More -> { dot(6,12); dot(12,12); dot(18,12) }
+            Mark.MoreVertical -> { dot(12,6); dot(12,12); dot(12,18) }
             Mark.Rotate -> { arc(3,3,18,18,180f,300f); path(3,5, 3,12, 10,12) }
             Mark.Grid -> { box(4,4,6,6,1); box(14,4,6,6,1); box(4,14,6,6,1); box(14,14,6,6,1) }
             Mark.List -> for (y in 6..18 step 6) { dot(5,y); path(9,y, 20,y) }
