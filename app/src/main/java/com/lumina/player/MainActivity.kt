@@ -627,7 +627,7 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
             "filter" -> {
                 TextButton(onClick = { resetFilters(); showHidden = false }) { Text("Reset filters") }
                 LibrarySwitch("Show hidden folders", showHidden) { showHidden = it }
-                LibraryFacet.entries.forEach { facet ->
+                (listOf(LibraryFacet.Shape) + LibraryFacet.entries.filterNot { it == LibraryFacet.Shape }).forEach { facet ->
                     LibraryPicks(facet.label, facet.choices.toList(), filters.getValue(facet)) { setFacet(facet, it) }
                 }
             }

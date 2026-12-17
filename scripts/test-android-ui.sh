@@ -118,19 +118,9 @@ adb shell run-as com.lumina.player cat shared_prefs/lumina.xml | grep -F 'name="
 adb exec-out screencap -p > dist/screenshots/01-settings.png
 # Exercise the folder-first UI from MediaStore with the same offline fixtures.
 adb shell pm grant com.lumina.player android.permission.READ_EXTERNAL_STORAGE
-adb shell mkdir -p /sdcard/Movies/Lumina-QA
-for shape in landscape portrait; do
-  path="/sdcard/Movies/Lumina-QA/library-$shape.mp4"
-  adb push "$fixture/$shape.mp4" "$path"
-  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file://$path"
-done
-for attempt in {1..10}; do
-  adb shell content query --uri content://media/external/video/media --projection _display_name > "$fixture/media.txt"
-  if grep -q 'library-landscape.mp4' "$fixture/media.txt" && grep -q 'library-portrait.mp4' "$fixture/media.txt"; then break; fi
-  sleep 2
-done
-grep -q 'library-landscape.mp4' "$fixture/media.txt"
-grep -q 'library-portrait.mp4' "$fixture/media.txt"
+adb shell am instrument -w com.lumina.player/.LibraryFixtureInstrumentation | tee "$fixture/seed.log"
+grep -F 'INSTRUMENTATION_CODE: -1' "$fixture/seed.log"
+grep -F '2 fixture videos' "$fixture/seed.log"
 start_intent -a android.intent.action.MAIN
 find_label 'Folders'
 tap_label 'Lumina-QA'

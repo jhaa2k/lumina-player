@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <instrumentation android:name=".LibraryFixtureInstrumentation"
+        android:targetPackage="com.lumina.player"
+        android:label="Lumina library test fixture" />
+</manifest>
