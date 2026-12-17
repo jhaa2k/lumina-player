@@ -104,7 +104,9 @@ adb shell wm size reset
 adb shell settings put system font_scale 1.0
 start_intent -a android.intent.action.MAIN
 find_label 'Open file'
-find_label 'Browse folders'
+tap_label 'Library actions'
+find_label 'Browse storage folders'
+tap_label 'Close Library actions'
 if grep -Eq 'Open URL|Connect to WebDAV' "$fixture/window.xml"; then exit 1; fi
 tap_label 'Library settings'
 find_label 'Personalize Lumina'
@@ -114,6 +116,43 @@ tap_label 'Violet'
 sleep 1
 adb shell run-as com.lumina.player cat shared_prefs/lumina.xml | grep -F 'name="appearance_accent" value="1"'
 adb exec-out screencap -p > dist/screenshots/01-settings.png
+# Exercise the folder-first UI from MediaStore with the same offline fixtures.
+adb shell pm grant com.lumina.player android.permission.READ_EXTERNAL_STORAGE
+adb shell mkdir -p /sdcard/Movies/Lumina-QA
+for shape in landscape portrait; do
+  path="/sdcard/Movies/Lumina-QA/library-$shape.mp4"
+  adb push "$fixture/$shape.mp4" "$path"
+  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file://$path"
+done
+for attempt in {1..10}; do
+  adb shell content query --uri content://media/external/video/media --projection _display_name > "$fixture/media.txt"
+  if grep -q 'library-landscape.mp4' "$fixture/media.txt" && grep -q 'library-portrait.mp4' "$fixture/media.txt"; then break; fi
+  sleep 2
+done
+grep -q 'library-landscape.mp4' "$fixture/media.txt"
+grep -q 'library-portrait.mp4' "$fixture/media.txt"
+start_intent -a android.intent.action.MAIN
+find_label 'Folders'
+tap_label 'Lumina-QA'
+find_label 'library-portrait.mp4'
+adb exec-out screencap -p > dist/screenshots/06-folder-library.png
+tap_label 'Filters'
+tap_label 'Portrait'
+tap_label 'Close Library filters'
+find_label 'library-portrait.mp4'
+if node_center 'library-landscape.mp4' >/dev/null 2>&1; then
+  echo 'Portrait filter did not remove the landscape video' >&2
+  exit 1
+fi
+tap_label 'Details for library-portrait.mp4'
+find_label 'File details'
+tap_label 'Close File details'
+tap_label 'Filters · 1'
+tap_label 'Reset filters'
+tap_label 'Close Library filters'
+find_label 'library-landscape.mp4'
+echo 'Verified: MediaStore folders, file details and orientation filtering work offline'
+
 adb logcat -c
 start_intent -a android.intent.action.VIEW -t video/mp4 -d 'https://example.invalid/no.mp4'
 find_label 'Open a local video'
