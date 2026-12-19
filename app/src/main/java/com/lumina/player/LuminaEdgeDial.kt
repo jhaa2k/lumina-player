@@ -43,10 +43,12 @@ internal fun luminaDialAngle(onLeft: Boolean, fraction: Float): Float {
 
 /** Mirrored, read-only gauge. The player still receives the vertical swipe. */
 @Composable
-internal fun LuminaEdgeDial(side: LuminaDialSide, value: Float, accent: Color, modifier: Modifier = Modifier) {
+internal fun LuminaEdgeDial(side: LuminaDialSide, value: Float, accent: Color, modifier: Modifier = Modifier, maximum: Float = 1f) {
     val left = side == LuminaDialSide.Brightness
-    val level = value.coerceIn(0f, 1f)
-    val percent = (level * 100).roundToInt()
+    val cap = if (left) 1f else maximum.coerceIn(1f, 2f)
+    val currentValue = value.coerceIn(0f, cap)
+    val level = currentValue / cap
+    val percent = (currentValue * 100).roundToInt()
     val glow = luminaReadableAccent(accent, Color.Black, 4.5f)
     val paint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -62,8 +64,8 @@ internal fun LuminaEdgeDial(side: LuminaDialSide, value: Float, accent: Color, m
         Box(
             Modifier.align(badgeAlign).width(dialWidth).height(dialHeight)
                 .clearAndSetSemantics {
-                    contentDescription = "${side.title} $percent percent"
-                    progressBarRangeInfo = ProgressBarRangeInfo(level, 0f..1f)
+                    contentDescription = "${side.title} $percent percent${if (percent > 100) ", Lumina boost" else ""}"
+                    progressBarRangeInfo = ProgressBarRangeInfo(currentValue, 0f..cap)
                 },
         ) {
             Canvas(Modifier.matchParentSize()) {
@@ -105,7 +107,7 @@ internal fun LuminaEdgeDial(side: LuminaDialSide, value: Float, accent: Color, m
                 // Keep numeric calibration outside the rail and upright, including in RTL.
                 paint.textSize = 8.sp.toPx().coerceAtMost(10.dp.toPx())
                 for (step in 0..4) {
-                    val label = (step * 25).toString()
+                    val label = (step * 25f * cap).roundToInt().toString()
                     val location = point(luminaDialAngle(left, step / 4f), outer + 8.dp.toPx())
                     val x = location.x.coerceIn(10.dp.toPx(), (size.width - 10.dp.toPx()).coerceAtLeast(10.dp.toPx()))
                     val y = (location.y - (paint.ascent() + paint.descent()) / 2).coerceIn(
@@ -121,6 +123,10 @@ internal fun LuminaEdgeDial(side: LuminaDialSide, value: Float, accent: Color, m
                         it.nativeCanvas.drawText(label, x, y, paint)
                     }
                 }
+                if (cap > 1f) {
+                    val transition = luminaDialAngle(left, 1f / cap)
+                    drawLine(Color.White, point(transition, radius - 12.dp.toPx()), point(transition, outer + 3.dp.toPx()), 2.dp.toPx())
+                }
                 val current = point(if (level == 0f) start else luminaDialAngle(left, level), outer)
                 drawCircle(Color.Black, 4.dp.toPx(), current)
                 drawCircle(glow, 2.8.dp.toPx(), current)
@@ -135,6 +141,7 @@ internal fun LuminaEdgeDial(side: LuminaDialSide, value: Float, accent: Color, m
             ) {
                 LuminaMark(side.mark, glow, Modifier.size(17.dp))
                 Text("$percent%", color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                if (percent > 100) Text("BOOST", color = glow, style = MaterialTheme.typography.labelSmall, maxLines = 1)
             }
         }
     }

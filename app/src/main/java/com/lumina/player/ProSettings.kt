@@ -54,6 +54,7 @@ private val proBackupGroups = listOf(
         number("appearance_custom", "Custom accent", 0xFFC7F4A8.toInt(), Int.MIN_VALUE..-1),
         choice("screen_default", "Screen rotation", "Auto", "Device", "Portrait", "LandscapeLeft", "LandscapeRight"),
         ProSetting("overlay_seconds", "Hide controls after (seconds)", 3) { it in listOf(0, 2, 3, 5, 8, 12) },
+        ProSetting(LUMINA_VOLUME_CAP_KEY, "Maximum video volume (%)", 200) { it is Int && it in luminaVolumeCaps },
         ProSetting("player_speed", "Default playback speed (%)", 100) { it in listOf(50, 75, 100, 125, 150, 200) },
         flag("overlay_ticks", "Tick marks", true),
         flag("overlay_compact", "Compact transport", false),

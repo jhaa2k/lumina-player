@@ -115,6 +115,13 @@ internal fun LuminaSettingsScreen(
                         }
                         LuminaPage.Audio -> LuminaSection {
                             LuminaSettingAction("Equalizer") { sheet = "equalizer" }
+                            val cap = luminaVolumeCap(prefs.getInt(LUMINA_VOLUME_CAP_KEY, 200))
+                            LuminaChoices("Maximum video volume", luminaVolumeCaps.map { if (it == 100) "100% · Off" else "$it%" },
+                                luminaVolumeCaps.indexOf((cap * 100).toInt()).coerceAtLeast(0)) {
+                                number(LUMINA_VOLUME_CAP_KEY, luminaVolumeCaps[it])
+                            }
+                            Text("Above 100% changes only this video. Use low volume with headphones; device audio limits still apply.",
+                                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                             LuminaToggle("Fade out with sleep timer", prefs.getBoolean("pro_sleep_fade", true)) { flag("pro_sleep_fade", it) }
                         }
                         LuminaPage.Library -> LuminaSection {
