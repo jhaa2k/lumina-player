@@ -11,7 +11,18 @@ for shape in landscape portrait; do
     -c:v libx264 -pix_fmt yuv420p -movflags +faststart "$fixture/$shape.mp4"
 done
 if [[ "${IS_RELEASE:-false}" == true ]]; then
+  if [[ "${GITHUB_REF_TYPE:-}" == branch ]]; then
+    previous="$fixture/lumina-previous.apk"
+    curl --fail --silent --show-error --location --retry 3 \
+      https://github.com/jhaa2k/lumina-player/releases/download/v0.6.0/lumina-player.apk \
+      -o "$previous"
+    adb install "$previous"
+    adb shell dumpsys package com.lumina.player | grep -F 'versionName=0.6.0'
+  fi
   adb install -r dist/lumina-player.apk
+  if [[ "${GITHUB_REF_TYPE:-}" == branch ]]; then
+    adb shell dumpsys package com.lumina.player | grep -F 'versionName=0.6.1'
+  fi
 else
   adb install -r dist/lumina-player-debug.apk
 fi

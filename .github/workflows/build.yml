@@ -145,15 +145,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           emulator-boot-timeout: 260
           disable-animations: true
-          script: |
-            set -euo pipefail
-            if [[ "$IS_RELEASE" == true && "$GITHUB_REF_TYPE" == branch ]]; then
-              curl --fail --silent --show-error --location --retry 3 \
-                https://github.com/jhaa2k/lumina-player/releases/download/v0.6.0/lumina-player.apk \
-                -o "$RUNNER_TEMP/lumina-previous.apk"
-              adb install "$RUNNER_TEMP/lumina-previous.apk"
-            fi
-            bash scripts/test-android-ui.sh
+          script: bash scripts/test-android-ui.sh
       - name: Upload verified APK
         uses: actions/upload-artifact@v4
         with:
