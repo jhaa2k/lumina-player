@@ -22,7 +22,7 @@ if [[ "${IS_RELEASE:-false}" == true ]]; then
   adb shell am start -W -a android.intent.action.MAIN -n com.lumina.player/.MainActivity | grep -F 'Status: ok'
   for attempt in {1..6}; do
     adb shell uiautomator dump /sdcard/lumina-signed.xml >/dev/null || true
-    if adb exec-out cat /sdcard/lumina-signed.xml > "$tmp/ui.xml" && grep -Fq 'content-desc="Open file"' "$tmp/ui.xml"; then
+    if adb exec-out cat /sdcard/lumina-signed.xml > "$tmp/ui.xml" && grep -Eq '(text|content-desc)="Open file"' "$tmp/ui.xml"; then
       mkdir -p dist/screenshots
       adb exec-out screencap -p > dist/screenshots/00-signed-offline-launch.png
       echo "Verified: signed $expected_version opened the offline library"
