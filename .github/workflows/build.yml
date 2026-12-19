@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      IS_RELEASE: ${{ github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish signed Lumina Player v0.6.0')) }}
+      IS_RELEASE: ${{ github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish signed Lumina Player v0.6.1')) }}
     steps:
       - name: Check release signing configuration
         if: github.event_name != 'pull_request'
@@ -98,6 +98,9 @@ jobs:
             expected=$(cat "$RUNNER_TEMP/lumina-signer.sha256")
             actual=$(awk '/^Signer #1 certificate SHA-256 digest:/{print $NF}' "$RUNNER_TEMP/lumina-signature.txt")
             [[ "$expected" == "$actual" && -n "$actual" ]]
+            if [[ "$actual" != "5e787e5b8f92fd35cd5d01a26a235419521d1bb3e48884bd70c349f5bd6c3ca3" ]]; then
+              echo "::error::Signing certificate does not match the existing public APK."; exit 1
+            fi
             ! grep -F "CN=Android Debug" "$RUNNER_TEMP/lumina-signature.txt" || exit 1
           fi
           "$tools/aapt" dump badging dist/*.apk > "$RUNNER_TEMP/lumina-badging.txt"
@@ -109,7 +112,7 @@ jobs:
           if [[ "$IS_RELEASE" == true ]]; then
             version=$(sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p" "$RUNNER_TEMP/lumina-badging.txt")
             intended_tag="$GITHUB_REF_NAME"
-            if [[ "$GITHUB_REF_TYPE" == branch ]]; then intended_tag=v0.6.0; fi
+            if [[ "$GITHUB_REF_TYPE" == branch ]]; then intended_tag=v0.6.1; fi
             if [[ "$intended_tag" != "v$version" ]]; then
               echo "::error::Tag $GITHUB_REF_NAME does not match APK version v$version."
               exit 1
@@ -117,14 +120,14 @@ jobs:
           fi
           (cd dist && sha256sum ./*.apk > SHA256SUMS.txt)
       - name: Install tools for the playback fixture
-        if: env.IS_RELEASE != 'true' && github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request'
         run: |
           if ! command -v ffmpeg >/dev/null; then
             sudo apt-get update -qq
             sudo apt-get install -y -qq --no-install-recommends ffmpeg
           fi
       - name: Enable Android virtualization
-        if: env.IS_RELEASE != 'true' && github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request'
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
@@ -132,7 +135,7 @@ jobs:
           echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - name: Test library and playback on Android 11
-        if: env.IS_RELEASE != 'true' && github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30
@@ -142,7 +145,15 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           emulator-boot-timeout: 260
           disable-animations: true
-          script: bash scripts/test-android-ui.sh
+          script: |
+            set -euo pipefail
+            if [[ "$IS_RELEASE" == true && "$GITHUB_REF_TYPE" == branch ]]; then
+              curl --fail --silent --show-error --location --retry 3 \
+                https://github.com/jhaa2k/lumina-player/releases/download/v0.6.0/lumina-player.apk \
+                -o "$RUNNER_TEMP/lumina-previous.apk"
+              adb install "$RUNNER_TEMP/lumina-previous.apk"
+            fi
+            bash scripts/test-android-ui.sh
       - name: Upload verified APK
         uses: actions/upload-artifact@v4
         with:
@@ -153,7 +164,7 @@ jobs:
 
   release:
     name: Publish tagged release
-    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish signed Lumina Player v0.6.0'))
+    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish signed Lumina Player v0.6.1'))
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -174,5 +185,5 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             gh release create "$GITHUB_REF_NAME" dist/lumina-player.apk dist/SHA256SUMS.txt --verify-tag --generate-notes
           else
-            gh release create v0.6.0 dist/lumina-player.apk dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "Lumina Player 0.6.0" --notes "Signed Android APK. Adds AMOLED appearance, global and recent search, Android 14 selected-video access, and Media3 decoder fallback. Offline playback only; Android 8 or newer."
+            gh release create v0.6.1 dist/lumina-player.apk dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "Lumina Player 0.6.1" --notes "Signed update for v0.6.0. Compact Playback Options grid on the right in landscape and bottom in portrait. Compass-style tick-mark dials for brightness (left) and volume (right) appear during vertical swipes. Also adds remaining-time display, 4× zoom, 21:9 framing, pitch correction control, and audio-track Off. Local video playback stays offline."
           fi

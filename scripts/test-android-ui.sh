@@ -10,7 +10,11 @@ for shape in landscape portrait; do
     -f lavfi -i sine=frequency=440:sample_rate=44100 -t 65 -preset ultrafast -c:a aac -b:a 32k \
     -c:v libx264 -pix_fmt yuv420p -movflags +faststart "$fixture/$shape.mp4"
 done
-adb install -r dist/lumina-player-debug.apk
+if [[ "${IS_RELEASE:-false}" == true ]]; then
+  adb install -r dist/lumina-player.apk
+else
+  adb install -r dist/lumina-player-debug.apk
+fi
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb shell settings put system accelerometer_rotation 0
