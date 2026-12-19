@@ -178,3 +178,4 @@ jobs:
             gh release create "$GITHUB_REF_NAME" dist/lumina-player.apk dist/SHA256SUMS.txt --verify-tag --generate-notes
           else
             gh release create v0.6.2 dist/lumina-player.apk dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "Lumina Player 0.6.2" --notes "Signed in-place update for v0.6.1. Playback panels share the same dock and grid tile sizes. Backdrop blur is clipped to the open panel. Volume swipes control Android media to 100%, then add optional Lumina-only gain up to 200% where supported. Adds queue repeat and an optional keep-awake setting for paused playback. Local playback remains offline."
+          fi
