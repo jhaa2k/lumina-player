@@ -1185,7 +1185,7 @@ class GesturePlayerView @JvmOverloads constructor(
 }
 
 private enum class SwipeAxis { Seek, Brightness, Volume, Queue, Disabled }
-private data class PlaybackHud(val label: String, val value: Float? = null)
+private data class PlaybackHud(val label: String, val value: Float? = null, val dial: LuminaDialSide? = null)
 
 private tailrec fun playerActivity(context: Context): ComponentActivity? = when (context) {
     is ComponentActivity -> context
@@ -1287,8 +1287,8 @@ private fun PlayerScreen(
     val exports = rememberProExportControls(player, texture = { nativeView?.videoSurfaceView as? android.view.TextureView },
         enabled = !incognito && !pip)
     val eq = remember(player) { LuminaEqSession(ctx) }
-    fun feedback(label: String, progress: Float? = null) {
-        hud = PlaybackHud(label, progress)
+    fun feedback(label: String, progress: Float? = null, dial: LuminaDialSide? = null) {
+        hud = PlaybackHud(label, progress, dial)
         hudRevision++
     }
     val lastCheckpoint = remember(player) { arrayOfNulls<Pair<Long, Long>>(1) }
@@ -1313,11 +1313,11 @@ private fun PlayerScreen(
             brightness = next
             window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = next } }
         }
-        feedback("Brightness ${(brightness * 100).toInt()}%", brightness)
+        feedback("Brightness", brightness, LuminaDialSide.Brightness)
     }
     fun changeVolume(value: Float) {
         player.volume = value.coerceIn(0f, 1f)
-        feedback("Player volume ${(player.volume * 100).toInt()}%", player.volume)
+        feedback("Player volume", player.volume, LuminaDialSide.Volume)
     }
     fun setTouchLock(value: Boolean) {
         locked = value
@@ -1327,7 +1327,7 @@ private fun PlayerScreen(
         playerDebug(ctx, if (value) "Controls locked" else "Controls unlocked")
     }
     LaunchedEffect(hudRevision) {
-        if (hud != null) { delay(1200); hud = null }
+        hud?.let { delay(if (it.dial != null) 1450 else 1200); hud = null }
     }
     LaunchedEffect(player) {
         if (!incognito) while (true) {
@@ -1599,7 +1599,9 @@ private fun PlayerScreen(
         }
         val overlay = hud
         if (overlay != null && !locked && !playbackFailed && !pip && !popupActive) {
-            Surface(Modifier.align(Alignment.Center).padding(20.dp), shape = RoundedCornerShape(16.dp), color = Color(0xE61C211D), contentColor = Color.White) {
+            if (overlay.dial != null && overlay.value != null) {
+                LuminaEdgeDial(overlay.dial, overlay.value, playerAccent, Modifier.matchParentSize().safeDrawingPadding())
+            } else Surface(Modifier.align(Alignment.Center).padding(20.dp), shape = RoundedCornerShape(16.dp), color = Color(0xE61C211D), contentColor = Color.White) {
                 Column(Modifier.widthIn(min = 160.dp).padding(horizontal = 18.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(overlay.label, style = MaterialTheme.typography.titleSmall)
                     overlay.value?.let { progress ->
@@ -1678,7 +1680,7 @@ private fun PlayerScreen(
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 LuminaMark(Mark.Settings, MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.width(10.dp))
-                Text("Playback options", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Playback options", Modifier.weight(1f).semantics { heading(); contentDescription = "Playback options panel" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 ActionMark(Mark.Close, "Close options", MaterialTheme.colorScheme.onSurface) { showPlayerMenu = false; showOverlay() }
             }
             LazyVerticalGrid(

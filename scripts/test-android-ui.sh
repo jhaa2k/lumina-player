@@ -197,7 +197,11 @@ PY
 wait_log 'Overlay auto-hidden'
 sleep .5
 adb shell input swipe "$((w * 2 / 3))" "$((h * 4 / 10))" "$((w * 2 / 3))" "$((h * 6 / 10))" 430
+adb exec-out screencap -p > dist/screenshots/10-volume-dial-right.png
 wait_log 'Volume gesture'
+adb shell input swipe "$((w / 3))" "$((h * 5 / 10))" "$((w / 3))" "$((h * 4 / 10))" 420
+adb exec-out screencap -p > dist/screenshots/11-brightness-dial-left.png
+wait_log 'Brightness gesture'
 adb shell input swipe "$((w / 4))" "$((h / 2))" "$((w / 2))" "$((h / 2))" 400
 wait_log 'Gesture seek committed'
 # Reveal at a gap in the transport, then press its central Play/Pause before auto-hide.
@@ -209,8 +213,9 @@ lock=$(node_center 'Lock controls')
 gear=$(node_center 'Playback options')
 rotate=$(node_center 'Rotate video or screen')
 adb shell input tap $gear
-read -r grid_x grid_y <<< "$(find_label 'Playback options')"
-[[ "$grid_y" -gt "$(( h / 3 ))" ]]
+read -r grid_x grid_y <<< "$(find_label 'Playback options panel')"
+echo "Portrait options header: ($grid_x, $grid_y) of $w x $h"
+[[ "$grid_y" -gt "$(( h / 4 ))" ]]
 find_label 'Audio tracks'
 adb exec-out screencap -p > dist/screenshots/08-playback-grid-portrait.png
 tap_label 'Customize controls'
@@ -237,13 +242,14 @@ check_orientation 04-manual-landscape landscape
 # The earlier portrait test paused playback. Manual rotation must not resume it.
 find_label 'Play'
 tap_label 'Playback options'
-read -r grid_x grid_y <<< "$(find_label 'Playback options')"
+read -r grid_x grid_y <<< "$(find_label 'Playback options panel')"
 read -r lw lh <<< "$(python3 - <<'PY2'
 from struct import unpack
 with open("dist/screenshots/04-manual-landscape.png","rb") as img:
     print(*unpack(">II", img.read(24)[16:24]))
 PY2
 )"
+echo "Landscape options header: ($grid_x, $grid_y) of $lw x $lh"
 [[ "$grid_x" -gt "$(( lw / 2 ))" ]]
 find_label 'Audio tracks'
 adb exec-out screencap -p > dist/screenshots/09-playback-grid-landscape.png
