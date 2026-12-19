@@ -59,7 +59,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.core.view.WindowCompat
 import java.util.Locale
 import androidx.compose.ui.unit.dp
@@ -118,8 +121,15 @@ data class Video(
 private fun perm() = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_VIDEO
 else Manifest.permission.READ_EXTERNAL_STORAGE
 
-private fun hasPerm(c: Context) =
-    ContextCompat.checkSelfPermission(c, perm()) == PackageManager.PERMISSION_GRANTED
+private enum class VideoAccess { None, Selected, Full }
+
+private fun videoAccess(c: Context): VideoAccess = when {
+    ContextCompat.checkSelfPermission(c, perm()) == PackageManager.PERMISSION_GRANTED -> VideoAccess.Full
+    Build.VERSION.SDK_INT >= 34 && ContextCompat.checkSelfPermission(
+        c, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+    ) == PackageManager.PERMISSION_GRANTED -> VideoAccess.Selected
+    else -> VideoAccess.None
+}
 
 private fun loadVideos(c: Context): List<Video> {
     val out = mutableListOf<Video>()
@@ -163,9 +173,9 @@ private fun readRecent(prefs: android.content.SharedPreferences): RecentVideo? {
 private fun App(external: Uri?, backgroundAudio: ProBackgroundAudio, appLock: ProAppLockControls) {
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("lumina", 0) }
-    var mode by remember { mutableIntStateOf(prefs.getInt("theme", 0).coerceIn(0, 2)) }
+    var mode by remember { mutableIntStateOf(prefs.getInt("theme", 0).coerceIn(0, 3)) }
     var accent by remember { mutableIntStateOf(prefs.getInt("appearance_accent", 0)) }
-    val dark = when (mode) { 1 -> false; 2 -> true; else -> isSystemInDarkTheme() }
+    val dark = when (mode) { 1 -> false; 2, 3 -> true; else -> isSystemInDarkTheme() }
     var playingUri by remember { mutableStateOf<String?>(null) }
     var playingTitle by rememberSaveable { mutableStateOf("Video") }
     var startPosition by rememberSaveable { mutableLongStateOf(0L) }
@@ -238,7 +248,7 @@ private fun App(external: Uri?, backgroundAudio: ProBackgroundAudio, appLock: Pr
         prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    LuminaTheme(dark, accent) {
+    LuminaTheme(dark, accent, amoled = mode == 3) {
         CompositionLocalProvider(LocalLuminaRuler provides ruler, LocalLuminaMotion provides motion) {
         val uri = playingUri?.let(Uri::parse)
         if (uri != null) key(uri, sessionNonce) {
@@ -275,7 +285,7 @@ private fun App(external: Uri?, backgroundAudio: ProBackgroundAudio, appLock: Pr
                 prefs.edit().putInt("theme", it).apply()
             }, onCollections = { showCollections = true }, incognito = privateSession,
                 onAppearance = {
-                    mode = prefs.getInt("theme", 0).coerceIn(0, 2)
+                    mode = prefs.getInt("theme", 0).coerceIn(0, 3)
                     accent = prefs.getInt("appearance_accent", 0)
                 },
                 onIncognito = {
@@ -351,12 +361,26 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
     fun savedSort() = VideoOrder.entries.firstOrNull { it.name == preferences.getString("library_sort", "Recent") } ?: VideoOrder.Recent
     fun defaultReverse(sort: VideoOrder) = sort != VideoOrder.Name && sort != VideoOrder.Type && sort != VideoOrder.Path
     var videos by remember { mutableStateOf(emptyList<Video>()) }
-    var granted by remember { mutableStateOf(hasPerm(ctx)) }
+    var access by remember { mutableStateOf(videoAccess(ctx)) }
+    val granted = access != VideoAccess.None
     var ready by remember { mutableStateOf(false) }
     var scanFailed by remember { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
     var lookupTime by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
     var query by rememberSaveable { mutableStateOf("") }
+    val focus = LocalFocusManager.current
+    var recentSearches by remember(preferences) {
+        mutableStateOf(runCatching {
+            val stored = org.json.JSONArray(preferences.getString("library_recent_searches", "[]") ?: "[]")
+            (0 until minOf(stored.length(), 8)).map { stored.optString(it) }.filter { it.isNotBlank() }
+        }.getOrDefault(emptyList()))
+    }
+    fun rememberSearch() {
+        val value = query.trim().take(120)
+        if (incognito || value.isBlank()) return
+        recentSearches = (listOf(value) + recentSearches.filterNot { it.equals(value, ignoreCase = true) }).take(8)
+        preferences.edit().putString("library_recent_searches", org.json.JSONArray(recentSearches).toString()).apply()
+    }
     var searching by rememberSaveable { mutableStateOf(false) }
     var tab by rememberSaveable { mutableIntStateOf(preferences.getInt("library_home_tab", 0).coerceIn(0, 1)) }
     var folder by rememberSaveable { mutableStateOf<String?>(null) }
@@ -428,9 +452,28 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
         if (searching) { searching = false; query = "" } else folder = null
     }
     LaunchedEffect(ctx) { hasSavedVideos = withContext(Dispatchers.IO) { proHasLegacyOfflineVideos(ctx) } }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        granted = it
-        if (it) refresh++
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        access = videoAccess(ctx)
+        refresh++
+    }
+    val requestLibraryAccess = {
+        permission.launch(if (Build.VERSION.SDK_INT >= 34)
+            arrayOf(Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+        else arrayOf(perm()))
+    }
+    val lifecycle = playerActivity(ctx)?.lifecycle
+    DisposableEffect(ctx, lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val current = videoAccess(ctx)
+                if (current != access || current == VideoAccess.Selected) {
+                    access = current
+                    refresh++
+                }
+            }
+        }
+        lifecycle?.addObserver(observer)
+        onDispose { lifecycle?.removeObserver(observer) }
     }
     val localVideoPicker = remember { object : ActivityResultContracts.OpenDocument() {
         override fun createIntent(context: Context, input: Array<String>): android.content.Intent =
@@ -444,7 +487,7 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
     }
     val openFile: () -> Unit = { browse.launch(arrayOf("video/*")) }
     LaunchedEffect(granted, refresh) {
-        if (!granted) { videos = emptyList(); return@LaunchedEffect }
+        if (!granted) { videos = emptyList(); ready = false; return@LaunchedEffect }
         ready = false
         scanFailed = false
         val result = withContext(Dispatchers.IO) {
@@ -488,13 +531,14 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
         }
         units.sortedWith(compareByDescending<Pair<String, List<Video>>> { it.first in pinned }.then(byFolder).then(byName).thenBy { it.first })
     }
-    val files = remember(results, folder) { if (folder == null) results else results.filter { it.folderKey == folder } }
+    val files = remember(results, folder, searching) { if (folder == null || searching) results else results.filter { it.folderKey == folder } }
     val folderTitle = remember(videos, folder) { videos.firstOrNull { it.folderKey == folder }?.folder }
     val activeFilters = filters.count { (key, index) -> key != LibraryFacet.Search && index > 0 }
-    val folderPage = tab == 0 && folder == null
+    val folderPage = tab == 0 && folder == null && !searching
     val title = folderTitle ?: "Lumina"
     fun openVideo(video: Video, index: Int) {
-        if (folder != null && queueFromFolder) onPlayQueue(files, index)
+        if (searching) rememberSearch()
+        if (folder != null && !searching && queueFromFolder) onPlayQueue(files, index)
         else play(video.uri, video.name, if (recent?.uri == video.uri) recent.position else 0)
     }
 
@@ -533,12 +577,28 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
                 }
                 ActionMark(Mark.Settings, "Library settings", colors.onSurface) { showTheme = true }
             }
-            if (searching) OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true,
+            if (searching) OutlinedTextField(value = query, onValueChange = { query = it.take(120) }, singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { rememberSearch(); focus.clearFocus() }),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                label = { Text(if (folder == null) "Search library" else "Search this folder") }, shape = RoundedCornerShape(16.dp),
+                label = { Text("Search videos and folders") }, shape = RoundedCornerShape(16.dp),
                 trailingIcon = if (query.isNotEmpty()) {{ ActionMark(Mark.Close, "Clear search", colors.onSurface) { query = "" } }} else null)
+            if (searching && query.isBlank() && !incognito && recentSearches.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    recentSearches.forEach { term ->
+                        AssistChip(onClick = { query = term; focus.clearFocus() }, label = {
+                            Text(term, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 180.dp))
+                        })
+                    }
+                    TextButton(onClick = {
+                        recentSearches = emptyList()
+                        preferences.edit().remove("library_recent_searches").apply()
+                    }) { Text("Clear recent searches") }
+                }
+            }
             LibraryNavigation(
-                showTabs = folder == null, selected = tab, onTab = ::pickTab,
+                showTabs = folder == null && !searching, selected = tab, onTab = ::pickTab,
                 showFilters = granted && videos.isNotEmpty(), activeFilters = activeFilters, hidden = showHidden,
                 onSort = { sheet = "sort" }, onFilters = { sheet = "filter" }, onActions = { sheet = "actions" },
             )
@@ -555,9 +615,12 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
                         LibraryResumeCard(recent, matchingVideo, thumbnails) { play(recent.uri, recent.title, recent.position) }
                     }
                     item(key = "audio", span = { GridItemSpan(maxLineSpan) }) { ProBackgroundAudioBar(backgroundAudio) { uri, label, from -> play(uri, label, from) } }
+                    if (access == VideoAccess.Selected) item(key = "selected-access", span = { GridItemSpan(maxLineSpan) }) {
+                        LibraryMessage("Selected videos only", "Lumina can only see the videos you selected.", "Manage selection", requestLibraryAccess)
+                    }
                     if (!granted || !ready || scanFailed || videos.isEmpty()) item(key = "status", span = { GridItemSpan(maxLineSpan) }) {
                         when {
-                            !granted -> LibraryMessage("Show your device videos", "Allow video access or open a local file without granting library access.", "Allow access") { permission.launch(perm()) }
+                            !granted -> LibraryMessage("Show your device videos", "Allow video access or open a local file without granting library access.", "Allow access") { requestLibraryAccess() }
                             !ready -> Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("Scanning for videos…", color = colors.onSurfaceVariant)
                                 LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -1194,6 +1257,7 @@ private fun PlayerScreen(
     var scrubbing by remember { mutableStateOf(false) }
     fun showOverlay() { controlsVisible = true; controlsPulse++ }
     var playbackFailed by remember { mutableStateOf(false) }
+    var playbackErrorCode by remember { mutableStateOf("") }
     var hud by remember { mutableStateOf<PlaybackHud?>(null) }
     var hudRevision by remember { mutableIntStateOf(0) }
     var nativeView by remember { mutableStateOf<PlayerView?>(null) }
@@ -1205,7 +1269,7 @@ private fun PlayerScreen(
     }
     val publishPosition by rememberUpdatedState(onPosition)
     val player = remember(uri) {
-        ExoPlayer.Builder(ctx)
+        ExoPlayer.Builder(ctx, androidx.media3.exoplayer.DefaultRenderersFactory(ctx).setEnableDecoderFallback(true))
             .setSeekBackIncrementMs(gestureSettings.skipSeconds * 1000L)
             .setSeekForwardIncrementMs(gestureSettings.skipSeconds * 1000L).build().apply {
             setPlaybackSpeed(preferences.getInt("player_speed", 100).coerceIn(25, 400) / 100f)
@@ -1358,6 +1422,7 @@ private fun PlayerScreen(
             }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 playerDebug(ctx, "Player error: ${error.errorCodeName}")
+                playbackErrorCode = error.errorCodeName
                 playbackFailed = true
             }
         }
@@ -1579,7 +1644,12 @@ private fun PlayerScreen(
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Can’t play this video", style = MaterialTheme.typography.titleMedium)
-                    Text("Check that the file is accessible and the format is supported.")
+                    Text(when {
+                        playbackErrorCode.contains("DECOD") -> "No working decoder for this video was found on this device."
+                        playbackErrorCode.contains("PARSING") -> "The container is unsupported or the file may be damaged."
+                        playbackErrorCode.contains("IO_") -> "Check that the video is still on your device and Lumina can read it."
+                        else -> "Check that the file is accessible and the format is supported."
+                    })
                     Button(onClick = { playbackFailed = false; player.prepare(); player.playWhenReady = true }) { Text("Retry playback") }
                 }
             }
