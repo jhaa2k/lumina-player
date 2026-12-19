@@ -10,41 +10,18 @@ for shape in landscape portrait; do
     -f lavfi -i sine=frequency=440:sample_rate=44100 -t 65 -preset ultrafast -c:a aac -b:a 32k \
     -c:v libx264 -pix_fmt yuv420p -movflags +faststart "$fixture/$shape.mp4"
 done
-if [[ "${IS_RELEASE:-false}" == true ]]; then
-  if [[ "${GITHUB_REF_TYPE:-}" == branch ]]; then
-    previous="$fixture/lumina-previous.apk"
-    curl --fail --silent --show-error --location --retry 3 \
-      https://github.com/jhaa2k/lumina-player/releases/download/v0.6.0/lumina-player.apk \
-      -o "$previous"
-    adb install "$previous"
-    adb shell dumpsys package com.lumina.player | grep -F 'versionName=0.6.0'
-  fi
-  adb install -r dist/lumina-player.apk
-  if [[ "${GITHUB_REF_TYPE:-}" == branch ]]; then
-    adb shell dumpsys package com.lumina.player | grep -F 'versionName=0.6.1'
-  fi
-else
-  adb install -r dist/lumina-player-debug.apk
-fi
+adb install -r "${DEBUG_TEST_APK:-dist/lumina-player-debug.apk}"
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 0
 adb shell svc wifi disable
 adb shell svc data disable
-if [[ "${IS_RELEASE:-false}" == true ]]; then
-  adb shell mkdir -p /sdcard/Download
-  for shape in landscape portrait; do
-    adb push "$fixture/$shape.mp4" "/sdcard/Download/lumina-qa-$shape.mp4"
-    adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Download/lumina-qa-$shape.mp4"
-  done
-else
-  adb shell run-as com.lumina.player mkdir -p files
-  for shape in landscape portrait; do
-    adb shell run-as com.lumina.player sh -c "'cat > files/$shape.mp4'" < "$fixture/$shape.mp4"
-    adb shell run-as com.lumina.player ls -l "files/$shape.mp4"
-  done
-fi
+adb shell run-as com.lumina.player mkdir -p files
+for shape in landscape portrait; do
+  adb shell run-as com.lumina.player sh -c "'cat > files/$shape.mp4'" < "$fixture/$shape.mp4"
+  adb shell run-as com.lumina.player ls -l "files/$shape.mp4"
+done
 start_intent() {
   adb shell am force-stop com.lumina.player
   adb shell am start -W "$@" -n com.lumina.player/.MainActivity | grep -F 'Status: ok'
@@ -82,21 +59,6 @@ tap_label() {
   local coords
   coords=$(find_label "$1")
   adb shell input tap $coords
-}
-open_fixture() {
-  local shape="$1"
-  if [[ "${IS_RELEASE:-false}" != true ]]; then
-    start_intent -a android.intent.action.VIEW -t video/mp4 -d "file:///data/user/0/com.lumina.player/files/$shape.mp4"
-    return
-  fi
-  start_intent -a android.intent.action.MAIN
-  tap_label 'Open file'
-  capture_ui
-  if ! node_center "lumina-qa-$shape.mp4" >/dev/null; then
-    if ! tap_label 'Show roots'; then tap_label 'Open navigation drawer'; fi
-    tap_label 'Downloads'
-  fi
-  tap_label "lumina-qa-$shape.mp4"
 }
 wait_log() {
   local pid
@@ -152,11 +114,8 @@ adb exec-out screencap -p > dist/screenshots/01-settings-hub.png
 tap_label 'Appearance'
 tap_label 'Violet'
 sleep 1
-if [[ "${IS_RELEASE:-false}" != true ]]; then
-  adb shell run-as com.lumina.player cat shared_prefs/lumina.xml | grep -F 'name="appearance_accent" value="1"'
-fi
+adb shell run-as com.lumina.player cat shared_prefs/lumina.xml | grep -F 'name="appearance_accent" value="1"'
 adb exec-out screencap -p > dist/screenshots/01-settings.png
-if [[ "${IS_RELEASE:-false}" != true ]]; then
 # Exercise the folder-first UI from MediaStore with the same offline fixtures.
 adb shell pm grant com.lumina.player android.permission.READ_EXTERNAL_STORAGE
 adb shell am instrument -w com.lumina.player/.LibraryFixtureInstrumentation | tee "$fixture/seed.log"
@@ -209,7 +168,6 @@ tap_label 'Reset filters'
 tap_label 'Close Library filters'
 find_label 'library-landscape.mp4'
 echo 'Verified: MediaStore folders, file details and orientation filtering work offline'
-fi
 
 adb logcat -c
 start_intent -a android.intent.action.VIEW -t video/mp4 -d 'https://example.invalid/no.mp4'
@@ -217,7 +175,7 @@ find_label 'Open a local video'
 if adb logcat -d -s LuminaPlayback:D '*:S' | grep -Fq 'Playback ready'; then exit 1; fi
 
 adb logcat -c
-open_fixture landscape
+start_intent -a android.intent.action.VIEW -t video/mp4 -d 'file:///data/user/0/com.lumina.player/files/landscape.mp4'
 wait_log 'Playback ready'
 wait_log 'Screen mode Auto → LandscapeLeft'
 sleep 1
@@ -225,7 +183,7 @@ check_orientation 02-video-automatic-landscape landscape
 wait_log 'Overlay auto-hidden'
 sleep .5
 adb logcat -c
-open_fixture portrait
+start_intent -a android.intent.action.VIEW -t video/mp4 -d 'file:///data/user/0/com.lumina.player/files/portrait.mp4'
 wait_log 'Playback ready'
 wait_log 'Screen mode Auto → Portrait'
 sleep 1

@@ -81,7 +81,7 @@ jobs:
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
           unset KEYSTORE_BASE64
           keytool -exportcert -keystore "$KEYSTORE_PATH" -alias "$KEY_ALIAS" -storepass:env KEYSTORE_PASSWORD | sha256sum | cut -d" " -f1 > "$RUNNER_TEMP/lumina-signer.sha256"
-          gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease
+          gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
       - name: Verify APK metadata and signature
         run: |
           set -euo pipefail
@@ -145,7 +145,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           emulator-boot-timeout: 260
           disable-animations: true
-          script: bash scripts/test-android-ui.sh
+          script: bash scripts/test-android-build.sh
       - name: Upload verified APK
         uses: actions/upload-artifact@v4
         with:
