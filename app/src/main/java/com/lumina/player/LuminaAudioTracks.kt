@@ -45,11 +45,11 @@ internal fun LuminaTrackOptions(player: ExoPlayer, type: Int, onApplied: () -> U
             .setTrackTypeDisabled(type, false).clearOverridesOfType(type).build()
         onApplied()
     }) { Text("Select automatically") }
-    if (type == C.TRACK_TYPE_TEXT) TextButton(onClick = {
+    TextButton(onClick = {
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(type, true).build()
         onApplied()
-    }) { Text("Subtitles off") }
+    }) { Text(if (type == C.TRACK_TYPE_AUDIO) "Audio off" else "Subtitles off") }
     var ordinal = 0
     groups.forEach { group ->
         for (index in 0 until group.length) {

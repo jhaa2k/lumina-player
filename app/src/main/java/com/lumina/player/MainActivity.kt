@@ -1225,7 +1225,7 @@ private fun PlayerScreen(
     var zoomX by remember { mutableFloatStateOf(.5f) }
     var zoomY by remember { mutableFloatStateOf(.5f) }
     var locked by rememberSaveable { mutableStateOf(false) }
-    var showPlayerMenu by remember { mutableStateOf(false) }
+    var showPlayerMenu by rememberSaveable(uri.toString()) { mutableStateOf(false) }
     var showEq by remember { mutableStateOf(false) }
     var showRotate by remember { mutableStateOf(false) }
     var showProPlayback by remember { mutableStateOf(false) }
@@ -1241,6 +1241,7 @@ private fun PlayerScreen(
     } ?: ProScreenMode.Auto) }
     val originalOrientation = remember(activity) { activity?.requestedOrientation }
     var controls by remember { mutableStateOf(luminaControlOptions(preferences)) }
+    var remainingTime by rememberSaveable { mutableStateOf(controls.remaining) }
     val popupHost = remember { LuminaPopupHost() }
     CompositionLocalProvider(LocalLuminaPopupStyle provides controls.popup, LocalLuminaPopupHost provides popupHost, LocalLuminaPopupImmersive provides immersive) {
     val highContrast = controls.contrast
@@ -1272,7 +1273,10 @@ private fun PlayerScreen(
         ExoPlayer.Builder(ctx, androidx.media3.exoplayer.DefaultRenderersFactory(ctx).setEnableDecoderFallback(true))
             .setSeekBackIncrementMs(gestureSettings.skipSeconds * 1000L)
             .setSeekForwardIncrementMs(gestureSettings.skipSeconds * 1000L).build().apply {
-            setPlaybackSpeed(preferences.getInt("player_speed", 100).coerceIn(25, 400) / 100f)
+            val initialSpeed = preferences.getInt("player_speed", 100).coerceIn(25, 400) / 100f
+            playbackParameters = androidx.media3.common.PlaybackParameters(
+                initialSpeed, if (preferences.getBoolean("pro_pitch_lock", true)) 1f else initialSpeed,
+            )
             setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true)
             setHandleAudioBecomingNoisy(true)
             setMediaItem(MediaItem.fromUri(uri), startPosition)
@@ -1304,8 +1308,8 @@ private fun PlayerScreen(
         playerDebug(ctx, "Gesture seek committed")
     }
     fun changeBrightness(value: Float) {
-        val next = value.coerceIn(.05f, 1f)
-        if (kotlin.math.abs(brightness - next) >= .01f) {
+        val next = value.coerceIn(0f, 1f)
+        if (brightness != next || window?.attributes?.screenBrightness != next) {
             brightness = next
             window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = next } }
         }
@@ -1480,7 +1484,7 @@ private fun PlayerScreen(
                             ProGestureHold.Lock -> setTouchLock(true)
                             ProGestureHold.DoubleSpeed -> {
                                 holdPlayback = player.playbackParameters
-                                player.playbackParameters = androidx.media3.common.PlaybackParameters(2f, player.playbackParameters.pitch)
+                                player.playbackParameters = androidx.media3.common.PlaybackParameters(2f, if (preferences.getBoolean("pro_pitch_lock", true)) 1f else 2f)
                                 feedback("2× while held")
                             }
                             ProGestureHold.Off -> Unit
@@ -1491,7 +1495,7 @@ private fun PlayerScreen(
                         holdPlayback = null
                     }
                     onPinch = { factor, x, y ->
-                        videoZoom = (videoZoom * Math.pow(factor.toDouble(), gestureSettings.pinchSensitivity.toDouble()).toFloat()).coerceIn(1f, 3f)
+                        videoZoom = (videoZoom * Math.pow(factor.toDouble(), gestureSettings.pinchSensitivity.toDouble()).toFloat()).coerceIn(1f, 4f)
                         zoomX = x.coerceIn(0f, 1f); zoomY = y.coerceIn(0f, 1f)
                         feedback("Zoom ${(videoZoom * 100).toInt()}%")
                     }
@@ -1530,7 +1534,9 @@ private fun PlayerScreen(
                                     val span = (duration / 3).coerceIn(30_000L, 180_000L)
                                     val target = (initialPosition + (span * dx * gestureSettings.seekSensitivity / width.coerceAtLeast(1)).toLong()).coerceIn(0, duration - 1)
                                     pendingSeek = target
-                                    feedback("${fmt(target)} / ${fmt(duration)}", target.toFloat() / duration)
+                                    val delta = target - initialPosition
+                                    val sign = if (delta < 0) "−" else "+"
+                                    feedback("${fmt(target)}  (${sign}${fmt(kotlin.math.abs(delta))})", target.toFloat() / duration)
                                 } else feedback("This stream cannot be skipped")
                             }
                             null -> Unit
@@ -1586,7 +1592,8 @@ private fun PlayerScreen(
                 accent = playerAccent, highContrast = highContrast,
                 compact = controls.compact || shortPlayer, showTime = controls.time, showBuffered = controls.buffered,
                 onInteraction = ::showOverlay, onScrubbingChanged = { scrubbing = it }, opacity = controls.opacity / 100f,
-                tint = Color(controls.tint), radius = controls.radius, showSkip = controls.skip, remaining = controls.remaining,
+                tint = Color(controls.tint), radius = controls.radius, showSkip = controls.skip, remaining = remainingTime,
+                onToggleTime = { remainingTime = !remainingTime; controls = controls.copy(remaining = remainingTime); preferences.saveLuminaControls(controls) },
                 lineDp = controls.timeline, thumbDp = controls.thumb,
             )
         }
@@ -1662,52 +1669,58 @@ private fun PlayerScreen(
     CompositionLocalProvider(LocalLuminaRuler provides controls.ticks) {
         ProPlaybackControls(player, showProPlayback) { showProPlayback = false }
     }
-    if (showPlayerMenu && !pip && !locked) LuminaPopupPanel(onDismissRequest = { showPlayerMenu = false; showOverlay() }) {
-        Column(Modifier.fillMaxWidth().heightIn(max = if (landscape) 360.dp else 560.dp)) {
+    if (showPlayerMenu && !pip && !locked) LuminaPopupPanel(
+        onDismissRequest = { showPlayerMenu = false; showOverlay() },
+        dockedLandscape = landscape,
+    ) {
+        fun closeMenu() { showPlayerMenu = false; showOverlay() }
+        Column(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 LuminaMark(Mark.Settings, MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.width(10.dp))
                 Text("Playback options", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 ActionMark(Mark.Close, "Close options", MaterialTheme.colorScheme.onSurface) { showPlayerMenu = false; showOverlay() }
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = .15f))
-            Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
-                fun closeMenu() { showPlayerMenu = false; showOverlay() }
-                LuminaPlayerMenuItem(Mark.Settings, "Customize controls") { closeMenu(); showCustomize = true }
-                if (config.screenWidthDp < 480 || narrowToolbar) quickTools.forEach { label ->
-                    LuminaPlayerMenuItem(quickIcon(label), "Quick: $label") { closeMenu(); openQuick(label) }
-                }
-                LuminaPlayerMenuHeading("Playback")
-                LuminaPlayerMenuItem(Mark.Play, "Playback tools") { closeMenu(); showProPlayback = true }
-                LuminaPlayerMenuItem(Mark.Captions, "Subtitle tools") { closeMenu(); showProSubtitle = true }
-                LuminaPlayerMenuItem(Mark.Sound, "Audio tracks") { closeMenu(); showAudioTracks = true }
-                LuminaPlayerMenuItem(Mark.Equalizer, "Equalizer") { closeMenu(); showEq = true }
-                LuminaPlayerMenuItem(Mark.Clock, "Go to time") { closeMenu(); showGoTo = true }
-                LuminaPlayerMenuItem(Mark.Gesture, "Gesture settings") { closeMenu(); showGestureSettings = true }
-                LuminaPlayerMenuHeading("Display")
-                LuminaPlayerMenuItem(Mark.Brightness, "Brightness and volume") { closeMenu(); showPictureSound = true }
-                LuminaPlayerMenuItem(Mark.Rotate, "Rotate video or screen") { closeMenu(); showRotate = true }
-                LuminaPlayerMenuItem(if (immersive) Mark.Collapse else Mark.Expand, if (immersive) "Exit fullscreen" else "Fullscreen") { closeMenu(); immersive = !immersive }
-                Text("Video framing", Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ProFrameMode.values().forEach { mode ->
-                        FilterChip(selected = fit == mode.name, onClick = {
-                            fit = mode.name; videoZoom = 1f; zoomX = .5f; zoomY = .5f
-                            preferences.edit().putString("player_fit", fit).apply()
-                            closeMenu(); feedback(mode.label); playerDebug(ctx, "Video size ${mode.name}")
-                        }, label = { Text(mode.label, maxLines = 1) }, leadingIcon = if (fit == mode.name) ({ LuminaMark(Mark.Check, MaterialTheme.colorScheme.onSurface, Modifier.size(16.dp)) }) else null)
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = (if (config.fontScale > 1.35f) 138 else 106).dp),
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                playbackHeading("Playback")
+                playbackTile(Mark.Play, "Playback tools") { closeMenu(); showProPlayback = true }
+                playbackTile(Mark.Captions, "Subtitle tools") { closeMenu(); showProSubtitle = true }
+                playbackTile(Mark.Sound, "Audio tracks") { closeMenu(); showAudioTracks = true }
+                playbackTile(Mark.Equalizer, "Equalizer") { closeMenu(); showEq = true }
+                playbackTile(Mark.Clock, "Go to time") { closeMenu(); showGoTo = true }
+                playbackTile(Mark.Settings, "Customize controls") { closeMenu(); showCustomize = true }
+                playbackTile(Mark.Gesture, "Gesture settings") { closeMenu(); showGestureSettings = true }
+                playbackHeading("Display")
+                playbackTile(Mark.Brightness, "Brightness and volume") { closeMenu(); showPictureSound = true }
+                playbackTile(Mark.Lock, "Lock controls") { setTouchLock(true) }
+                playbackTile(Mark.Rotate, "Rotate video or screen") { closeMenu(); showRotate = true }
+                playbackTile(if (immersive) Mark.Collapse else Mark.Expand, if (immersive) "Exit fullscreen" else "Fullscreen") { closeMenu(); immersive = !immersive }
+                playbackHeading("Video framing")
+                val framingModes = ProFrameMode.values().filter { it != ProFrameMode.Fill }
+                framingModes.forEach { mode ->
+                    val selected = fit == mode.name || (mode == ProFrameMode.Crop && fit == ProFrameMode.Fill.name)
+                    playbackTile(Mark.Expand, mode.label, selected = selected) {
+                        fit = mode.name; videoZoom = 1f; zoomX = .5f; zoomY = .5f
+                        preferences.edit().putString("player_fit", fit).apply()
+                        feedback(mode.label); playerDebug(ctx, "Video size ${mode.name}")
                     }
                 }
-                LuminaPlayerMenuHeading("Video & library")
-                LuminaPlayerMenuItem(Mark.Info, "Video information") { closeMenu(); showVideoInfo = true }
-                if (!incognito) LuminaPlayerMenuItem(Mark.Camera, "Save frame as PNG") { closeMenu(); exports.saveFrame() }
-                if (!incognito && uri.scheme in setOf("content", "file")) LuminaPlayerMenuItem(Mark.Scissors, "Export MP4 clip") { closeMenu(); exports.openClip() }
+                playbackHeading("Video & library")
+                playbackTile(Mark.Info, "Video information") { closeMenu(); showVideoInfo = true }
+                if (!incognito) playbackTile(Mark.Camera, "Save frame as PNG") { closeMenu(); exports.saveFrame() }
+                if (!incognito && uri.scheme in setOf("content", "file")) playbackTile(Mark.Scissors, "Export MP4 clip") { closeMenu(); exports.openClip() }
                 if (queue.isNotEmpty()) {
-                    LuminaPlayerMenuItem(Mark.Queue, "Playlist queue") { closeMenu(); showQueue = true }
-                    LuminaPlayerMenuItem(Mark.SkipBack, "Previous video", enabled = queueIndex > 0) { closeMenu(); onQueueJump(queueIndex - 1) }
-                    LuminaPlayerMenuItem(Mark.SkipForward, "Next video", enabled = queueIndex + 1 < queue.size) { closeMenu(); onQueueJump(queueIndex + 1) }
+                    playbackTile(Mark.Queue, "Playlist queue") { closeMenu(); showQueue = true }
+                    playbackTile(Mark.SkipBack, "Previous video", enabled = queueIndex > 0) { closeMenu(); onQueueJump(queueIndex - 1) }
+                    playbackTile(Mark.SkipForward, "Next video", enabled = queueIndex + 1 < queue.size) { closeMenu(); onQueueJump(queueIndex + 1) }
                 }
-                if (onFavorite != null) LuminaPlayerMenuItem(Mark.Heart, "Toggle favorite") {
+                if (onFavorite != null) playbackTile(Mark.Heart, "Toggle favorite") {
                     closeMenu()
                     playerScope.launch {
                         runCatching { onFavorite() }.onSuccess { feedback(if (it) "Added to favorites" else "Removed from favorites") }
@@ -1715,12 +1728,12 @@ private fun PlayerScreen(
                     }
                 }
                 if (!appLockEnabled && ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
-                    LuminaPlayerMenuItem(Mark.PictureInPicture, "Picture-in-picture") { closeMenu(); enterPip() }
+                    playbackTile(Mark.PictureInPicture, "Picture-in-picture") { closeMenu(); enterPip() }
                 }
-                if (!appLockEnabled && !incognito) LuminaPlayerMenuItem(Mark.Headphones, "Play audio in background") {
+                if (!appLockEnabled && !incognito) playbackTile(Mark.Headphones, "Play audio in background") {
                     closeMenu()
                     if (backgroundAudio.startFrom(player, title, privateItem = false)) onBack()
-                    else feedback("Background audio is unavailable for this stream")
+                    else feedback("Background audio is unavailable for this video")
                 }
             }
         }
@@ -1728,7 +1741,7 @@ private fun PlayerScreen(
     if (showAudioTracks && !pip) LuminaAudioTracks(player) { showAudioTracks = false }
     if (showGoTo && !pip) LuminaGoToDialog(player, { showGoTo = false }) { seekTo(it); showGoTo = false }
     if (showVideoInfo && !pip) LuminaVideoInfoDialog(player, title, { showVideoInfo = false })
-    if (showCustomize && !pip) LuminaOverlayDialog(controls, { controls = it; preferences.saveLuminaControls(it) }) { showCustomize = false }
+    if (showCustomize && !pip) LuminaOverlayDialog(controls, { controls = it; remainingTime = it.remaining; preferences.saveLuminaControls(it) }) { showCustomize = false }
     CompositionLocalProvider(LocalLuminaRuler provides controls.ticks) {
     if (showGestureSettings && !pip) ProGestureSettingsDialog(
         onDismiss = { showGestureSettings = false }, onApplied = { gestureSettings = it }, queueAvailable = queue.isNotEmpty(),
@@ -1751,9 +1764,11 @@ private fun PlayerScreen(
         LuminaAlertDialog(onDismissRequest = { showPictureSound = false }, title = { Text("Brightness and volume") }, text = {
             Column {
                 Text("Screen brightness")
-                LuminaRulerSlider(brightness, ::changeBrightness, valueRange = .05f..1f)
+                LuminaRulerSlider(brightness, ::changeBrightness, valueRange = 0f..1f)
                 TextButton(onClick = {
-                    window?.let { it.attributes = it.attributes.apply { screenBrightness = originalBrightness } }
+                    window?.let { it.attributes = it.attributes.apply { screenBrightness = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE } }
+                    brightness = (android.provider.Settings.System.getInt(ctx.contentResolver,
+                        android.provider.Settings.System.SCREEN_BRIGHTNESS, 128) / 255f).coerceIn(0f, 1f)
                     showPictureSound = false
                 }) { Text("Use system brightness") }
                 Text("Player volume")
