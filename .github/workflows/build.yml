@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      IS_RELEASE: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+      IS_RELEASE: ${{ github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish signed Lumina Player v0.6.0')) }}
     steps:
       - name: Check release signing configuration
         if: github.event_name != 'pull_request'
@@ -80,6 +80,7 @@ jobs:
           trap 'rm -f "$KEYSTORE_PATH"' EXIT
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
           unset KEYSTORE_BASE64
+          keytool -exportcert -keystore "$KEYSTORE_PATH" -alias "$KEY_ALIAS" -storepass:env KEYSTORE_PASSWORD | sha256sum | cut -d" " -f1 > "$RUNNER_TEMP/lumina-signer.sha256"
           gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease
       - name: Verify APK metadata and signature
         run: |
@@ -91,7 +92,14 @@ jobs:
             cp app/build/outputs/apk/debug/app-debug.apk dist/lumina-player-debug.apk
           fi
           tools="$ANDROID_HOME/build-tools/34.0.0"
-          "$tools/apksigner" verify --verbose --print-certs dist/*.apk
+          unzip -tq dist/*.apk
+          "$tools/apksigner" verify --verbose --print-certs dist/*.apk | tee "$RUNNER_TEMP/lumina-signature.txt"
+          if [[ "$IS_RELEASE" == true ]]; then
+            expected=$(cat "$RUNNER_TEMP/lumina-signer.sha256")
+            actual=$(awk '/^Signer #1 certificate SHA-256 digest:/{print $NF}' "$RUNNER_TEMP/lumina-signature.txt")
+            [[ "$expected" == "$actual" && -n "$actual" ]]
+            ! grep -F "CN=Android Debug" "$RUNNER_TEMP/lumina-signature.txt" || exit 1
+          fi
           "$tools/aapt" dump badging dist/*.apk > "$RUNNER_TEMP/lumina-badging.txt"
           grep -F "package: name='com.lumina.player'" "$RUNNER_TEMP/lumina-badging.txt"
           grep -Fx "sdkVersion:'26'" "$RUNNER_TEMP/lumina-badging.txt"
@@ -100,7 +108,9 @@ jobs:
           fi
           if [[ "$IS_RELEASE" == true ]]; then
             version=$(sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p" "$RUNNER_TEMP/lumina-badging.txt")
-            if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            intended_tag="$GITHUB_REF_NAME"
+            if [[ "$GITHUB_REF_TYPE" == branch ]]; then intended_tag=v0.6.0; fi
+            if [[ "$intended_tag" != "v$version" ]]; then
               echo "::error::Tag $GITHUB_REF_NAME does not match APK version v$version."
               exit 1
             fi
@@ -143,7 +153,7 @@ jobs:
 
   release:
     name: Publish tagged release
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish signed Lumina Player v0.6.0'))
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -161,4 +171,8 @@ jobs:
         run: |
           set -euo pipefail
           (cd dist && sha256sum --check SHA256SUMS.txt)
-          gh release create "$GITHUB_REF_NAME" dist/lumina-player.apk dist/SHA256SUMS.txt --verify-tag --generate-notes
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            gh release create "$GITHUB_REF_NAME" dist/lumina-player.apk dist/SHA256SUMS.txt --verify-tag --generate-notes
+          else
+            gh release create v0.6.0 dist/lumina-player.apk dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "Lumina Player 0.6.0" --notes "Signed Android APK. Adds AMOLED appearance, global and recent search, Android 14 selected-video access, and Media3 decoder fallback. Offline playback only; Android 8 or newer."
+          fi
