@@ -66,6 +66,7 @@ internal fun ProPlaybackControls(player: ExoPlayer, visible: Boolean, onDismiss:
     val context = LocalContext.current
     val visibleNow by rememberUpdatedState(visible)
     val settings = remember(context) { context.getSharedPreferences("lumina", 0) }
+    var preservePitch by remember(settings) { mutableStateOf(settings.getBoolean("pro_pitch_lock", true)) }
     var speed by remember(player) { mutableFloatStateOf(player.playbackParameters.speed) }
     var sliderSpeed by remember(player) { mutableFloatStateOf(Float.NaN) }
     var markerA by remember(player) { mutableStateOf<Long?>(null) }
@@ -143,7 +144,7 @@ internal fun ProPlaybackControls(player: ExoPlayer, visible: Boolean, onDismiss:
     fun applySpeed(chosen: Float) {
         if (!canSetSpeed) return
         val requested = ((chosen * 20f).roundToInt() / 20f).coerceIn(.25f, 4f)
-        player.playbackParameters = PlaybackParameters(requested, 1f)
+        player.playbackParameters = PlaybackParameters(requested, if (preservePitch) 1f else requested)
         debug("Pro speed applied")
     }
 
@@ -232,7 +233,14 @@ internal fun ProPlaybackControls(player: ExoPlayer, visible: Boolean, onDismiss:
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text("Speed: " + String.format(Locale.US, "%.2f×", scrubbed), style = MaterialTheme.typography.titleSmall)
-                Text("Pitch stays unchanged.", style = MaterialTheme.typography.bodySmall)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Preserve pitch", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Switch(checked = preservePitch, enabled = canSetSpeed, onCheckedChange = { enabled ->
+                        preservePitch = enabled
+                        settings.edit().putBoolean("pro_pitch_lock", enabled).apply()
+                        applySpeed(player.playbackParameters.speed)
+                    })
+                }
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (value in listOf(.25f, .5f, .75f, 1f, 1.25f, 1.5f, 2f, 3f, 4f)) {
                         FilterChip(selected = speed == value, onClick = { applySpeed(value) }, enabled = canSetSpeed, label = { Text(value.toString().trimEnd('0').trimEnd('.') + "×") })

@@ -5,6 +5,14 @@ import android.view.TextureView
 import android.view.WindowManager
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.core.view.WindowInsetsCompat
@@ -121,22 +129,48 @@ internal fun LuminaAlertDialog(
     }
 }
 
-/** Shared scrollable surface for the player menu and equalizer. */
+/** The equalizer stays centered; the playback grid docks without resizing the video. */
 @Composable
-internal fun LuminaPopupPanel(onDismissRequest: () -> Unit, content: @Composable () -> Unit) {
+internal fun LuminaPopupPanel(
+    onDismissRequest: () -> Unit,
+    dockedLandscape: Boolean? = null,
+    content: @Composable () -> Unit,
+) {
     val style = LocalLuminaPopupStyle.current
     val colors = MaterialTheme.colorScheme
     val ink = if (style == null) colors.onSurface else popupInk(style)
     val panelColors = if (style == null) colors else popupColors(style)
+    val side = dockedLandscape == true
+    val placement = when (dockedLandscape) {
+        true -> Alignment.CenterEnd
+        false -> Alignment.BottomCenter
+        null -> Alignment.Center
+    }
+    val dismiss by rememberUpdatedState(onDismissRequest)
     Dialog(onDismissRequest = onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         PopupLifecycle()
-        Box(Modifier.fillMaxWidth().safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-            Surface(Modifier.widthIn(max = 520.dp).fillMaxWidth().luminaEnter(Unit),
-                shape = RoundedCornerShape((style?.radius ?: 20).dp),
-                color = if (style == null) colors.surface else popupBackground(style).copy(alpha = style.opacity / 100f),
-                contentColor = ink, tonalElevation = 0.dp) {
-                MaterialTheme(colorScheme = panelColors) {
-                    content()
+        val shell = if (dockedLandscape == null) Modifier.fillMaxWidth() else Modifier.fillMaxSize()
+        Box(shell) {
+            if (dockedLandscape != null) {
+                Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { dismiss() } })
+            }
+            BoxWithConstraints(
+                shell.safeDrawingPadding().padding(horizontal = if (side) 12.dp else 8.dp, vertical = 8.dp),
+                contentAlignment = placement,
+            ) {
+                val panelHeight = when (dockedLandscape) {
+                    true -> maxHeight.coerceAtMost(700.dp)
+                    false -> (maxHeight * .72f).coerceAtMost(620.dp)
+                    null -> maxHeight
+                }
+                val panelWidth = if (side) (maxWidth * .56f).coerceIn(232.dp, 384.dp) else 600.dp
+                Surface(
+                    Modifier.widthIn(max = panelWidth).fillMaxWidth().heightIn(max = panelHeight).luminaEnter(Unit),
+                    shape = RoundedCornerShape((style?.radius ?: 20).dp),
+                    color = if (style == null) colors.surface else popupBackground(style).copy(alpha = style.opacity / 100f),
+                    contentColor = ink, tonalElevation = 0.dp,
+                ) {
+                    MaterialTheme(colorScheme = panelColors) { content() }
                 }
             }
         }
@@ -203,22 +237,40 @@ internal fun LuminaPopupBackdrop(texture: TextureView?, amount: Int, playing: Bo
     frame?.let { Image(remember(it) { it.asImageBitmap() }, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = modifier) }
 }
 
-/** Icons are mandatory, so future playback menu actions cannot accidentally become text-only. */
-@Composable
-internal fun LuminaPlayerMenuItem(mark: Mark, label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    val ink = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else .38f)
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-        .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        LuminaMark(mark, ink, Modifier.size(20.dp))
-        Text(label, color = ink, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
+/** Shared tile padding keeps short labels and TalkBack targets usable at large text sizes. */
+internal fun LazyGridScope.playbackTile(
+    mark: Mark,
+    label: String,
+    enabled: Boolean = true,
+    selected: Boolean? = null,
+    onClick: () -> Unit,
+) {
+    item(key = label) {
+        val colors = MaterialTheme.colorScheme
+        val ink = colors.onSurface.copy(alpha = if (enabled) 1f else .38f)
+        val emphasized = selected == true
+        val action = if (selected == null) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            else Modifier.selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(13.dp),
+            color = if (emphasized) colors.primary.copy(alpha = .18f) else ink.copy(alpha = .075f),
+            border = BorderStroke(1.dp, if (emphasized) colors.primary else ink.copy(alpha = .14f)),
+        ) {
+            Column(
+                Modifier.heightIn(min = 62.dp).then(action).padding(horizontal = 9.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                LuminaMark(mark, if (emphasized) colors.primary else ink, Modifier.size(18.dp))
+                Text(label, color = ink, style = MaterialTheme.typography.labelLarge)
+            }
+        }
     }
 }
 
-@Composable
-internal fun LuminaPlayerMenuHeading(label: String) {
-    HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = .12f))
-    Text(label, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.labelMedium)
+internal fun LazyGridScope.playbackHeading(label: String) {
+    item(key = "section:$label", span = { GridItemSpan(maxLineSpan) }) {
+        Text(label, Modifier.padding(top = 5.dp).semantics { heading() },
+            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+    }
 }

@@ -3,6 +3,8 @@ package com.lumina.player
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -58,7 +60,7 @@ internal fun LuminaTransport(
     onScrubbingChanged: (Boolean) -> Unit = {},
     opacity: Float = .8f,
     tint: Color = Color(0xFF171B1D), radius: Int = 32,
-    remaining: Boolean = false, lineDp: Int = 2, thumbDp: Int = 4,
+    remaining: Boolean = false, onToggleTime: () -> Unit = {}, lineDp: Int = 2, thumbDp: Int = 4,
 ) {
     var playing by remember(player) { mutableStateOf(false) }
     var position by remember(player) { mutableLongStateOf(player.currentPosition.coerceAtLeast(0L)) }
@@ -159,6 +161,10 @@ internal fun LuminaTransport(
             ) {
                 Text(luminaTransportTime(preview), color = Color.White, style = MaterialTheme.typography.labelMedium)
                 Text(if (duration <= 0) "--:--" else if (remaining) "−" + luminaTransportTime((duration - preview).coerceAtLeast(0)) else luminaTransportTime(duration), color = Color.White.copy(alpha = .85f),
+                    modifier = Modifier.clickable(enabled = duration > 0, role = Role.Button,
+                        onClickLabel = if (remaining) "Show total duration" else "Show remaining time") {
+                        onToggleTime(); reportActivity()
+                    }.sizeIn(minWidth = 48.dp, minHeight = if (compact) 40.dp else 48.dp).wrapContentSize(Alignment.CenterEnd),
                     style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.End)
             }
             LuminaSeekTimeline(

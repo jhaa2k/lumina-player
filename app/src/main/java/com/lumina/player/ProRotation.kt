@@ -30,8 +30,8 @@ internal enum class ProScreenMode(val label: String, val request: Int?) {
 }
 
 internal enum class ProFrameMode(val label: String) {
-    Fit("Fit"), Fill("Fill"), Crop("Crop to fill"), Stretch("Stretch"),
-    Wide("16:9"), Standard("4:3"), Original("Original");
+    Fit("Fit"), Fill("Fill"), Crop("Fill (crop)"), Stretch("Stretch"),
+    Wide("16:9"), Standard("4:3"), Cinema("21:9"), Original("Original");
 }
 
 internal fun autoLuminaScreen(width: Int, height: Int, pixelAspect: Float, degrees: Int): ProScreenMode {
@@ -77,7 +77,7 @@ internal fun transformProVideo(view: PlayerView, size: VideoSize, angle: Int, mo
     val swapped = degrees == 90 || degrees == 270
     val videoW = if (swapped) rawH else rawW
     val videoH = if (swapped) rawW else rawH
-    val targetAspect = when (mode) { ProFrameMode.Wide -> 16f/9; ProFrameMode.Standard -> 4f/3; else -> null }
+    val targetAspect = when (mode) { ProFrameMode.Wide -> 16f/9; ProFrameMode.Standard -> 4f/3; ProFrameMode.Cinema -> 21f/9; else -> null }
     val boundW = targetAspect?.let { min(w, h * it) } ?: w
     val boundH = targetAspect?.let { min(h, w / it) } ?: h
     val scaleX = boundW / videoW
@@ -87,7 +87,7 @@ internal fun transformProVideo(view: PlayerView, size: VideoSize, angle: Int, mo
         ProFrameMode.Original -> min(1f, min(scaleX, scaleY))
         else -> min(scaleX, scaleY)
     }
-    val magnify = zoom.coerceIn(1f, 3f)
+    val magnify = zoom.coerceIn(1f, 4f)
     val matrix = Matrix().apply {
         setScale(rawW / w, rawH / h)
         postTranslate(-rawW / 2f, -rawH / 2f)

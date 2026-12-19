@@ -6,10 +6,14 @@ An offline video player for Android. Play videos from device storage, Android fi
 
 - Media3 ExoPlayer with Lumina's own thin-line controls, skip buttons and tick-marked scrubbing.
 - **Auto (match video)** selects portrait or landscape from the rendered video shape. Square clips follow the device. Manual screen direction and separate video rotation stay available.
-- Library and player both have a top-right Settings button. Customize appearance, overlay auto-hide, timeline, gestures, layout, caption styling and audio EQ.
+- Player **Playback options** opens a compact bottom grid in portrait and a right-side grid in landscape. It never resizes the video. The library and player both have a top-right Settings button. Customize appearance, overlay auto-hide, timeline, gestures, layout, caption styling and audio EQ.
+- Swipe vertically on the left for brightness or right for volume. A mirrored edge dial shows the percentage against compass-style tick marks and hides when you stop adjusting.
+- Tap the total time to switch to remaining time. Pinch up to 400%, choose a 21:9 framing area, toggle pitch correction, or turn off the audio track.
 - Local and embedded subtitles, audio track selection, A–B repeat, playback speed, queue, sleep timer, and resume.
 - PiP, background audio for local files, snapshot and eligible clip export.
 - Android 8.0+. Codec, EQ and multitasking capabilities depend on the device.
+
+[Local-player feature checklist and limits](docs/local-player-feature-checklist.md)
 
 ## Build an APK from GitHub Actions
 

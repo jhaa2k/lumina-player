@@ -86,9 +86,10 @@ internal fun LuminaSettingsScreen(
                                 rotations.indexOfFirst { it.name == prefs.getString("screen_default", "Auto") }.coerceAtLeast(0)) {
                                 string("screen_default", rotations[it].name)
                             }
-                            val frames = ProFrameMode.values()
+                            val frames = ProFrameMode.values().filter { it != ProFrameMode.Fill }
+                            val framing = prefs.getString("player_fit", "Fit").let { if (it == "Fill") "Crop" else it }
                             LuminaChoices("Video framing", frames.map { it.label },
-                                frames.indexOfFirst { it.name == prefs.getString("player_fit", "Fit") }.coerceAtLeast(0)) {
+                                frames.indexOfFirst { it.name == framing }.coerceAtLeast(0)) {
                                 string("player_fit", frames[it].name)
                             }
                             val modes = listOf("Last", "Start", "Ask")
@@ -97,6 +98,7 @@ internal fun LuminaSettingsScreen(
                             val speeds = listOf(50, 75, 100, 125, 150, 200)
                             LuminaChoices("Default playback speed", listOf("0.5×", "0.75×", "1×", "1.25×", "1.5×", "2×"),
                                 speeds.indexOf(prefs.getInt("player_speed", 100)).takeIf { it >= 0 } ?: 2) { number("player_speed", speeds[it]) }
+                            LuminaToggle("Preserve pitch", prefs.getBoolean("pro_pitch_lock", true)) { flag("pro_pitch_lock", it) }
                             LuminaToggle("Auto-play next", prefs.getBoolean("pro_autonext", true)) { flag("pro_autonext", it) }
                             LuminaToggle("Remember each video's angle", prefs.getBoolean("pro_remember_angle", true)) { flag("pro_remember_angle", it) }
                         }
