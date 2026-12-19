@@ -48,7 +48,7 @@ private data class ProSettingsGroup(
 // This is the entire export surface. Never enumerate arbitrary preference keys.
 private val proBackupGroups = listOf(
     ProSettingsGroup("player", "lumina", listOf(
-        number("theme", "Appearance", 0, 0..2),
+        number("theme", "Appearance", 0, 0..3),
         choice("ui_motion", "UI transitions", "Smooth", "Fast", "Off"),
         ProSetting("appearance_accent", "Accent color", 0) { it is Int && (it in 0..3 || it < 0) },
         number("appearance_custom", "Custom accent", 0xFFC7F4A8.toInt(), Int.MIN_VALUE..-1),
@@ -210,7 +210,7 @@ private fun proApplySettings(context: Context, plan: ProSettingsPlan) {
 }
 
 private fun proDisplayValue(key: ProSetting, value: Any): String = when {
-    key.key == "theme" -> listOf("System", "Light", "Dark")[value as Int]
+    key.key == "theme" -> listOf("System", "Light", "Dark", "AMOLED")[value as Int]
     key.key == "pro_resume_mode" -> when (value) { "Last" -> "Last position"; "Start" -> "Start over"; else -> "Ask" }
     key.key == "buffer" -> (value as String).lowercase().replaceFirstChar { it.uppercase() }
     value is Boolean -> if (value) "On" else "Off"

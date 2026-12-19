@@ -58,7 +58,7 @@ internal fun luminaReadableAccent(accent: Color, background: Color, minimum: Flo
 }
 
 @Composable
-fun LuminaTheme(dark: Boolean, accent: Int = 0, content: @Composable () -> Unit) {
+fun LuminaTheme(dark: Boolean, accent: Int = 0, amoled: Boolean = false, content: @Composable () -> Unit) {
     val b = Typography()
     val typography = Typography(
         headlineSmall = b.headlineSmall.copy(fontFamily = Poppins, fontWeight = FontWeight.SemiBold),
@@ -73,7 +73,16 @@ fun LuminaTheme(dark: Boolean, accent: Int = 0, content: @Composable () -> Unit)
         bodyMedium = b.bodyMedium.copy(fontFamily = Poppins),
         labelLarge = b.labelLarge.copy(fontFamily = Poppins, fontWeight = FontWeight.Medium),
     )
-    val base = if (dark) DarkColors else LightColors
+    val base = when {
+        amoled -> DarkColors.copy(
+            background = Color.Black,
+            surface = Color.Black,
+            surfaceContainerLowest = Color.Black,
+            surfaceContainerLow = Color(0xFF0D0D0D),
+        )
+        dark -> DarkColors
+        else -> LightColors
+    }
     val hue = luminaReadableAccent(luminaAccent(accent, dark), base.surface, 4.5f)
     MaterialTheme(
         colorScheme = if (accent == 0) base else base.copy(

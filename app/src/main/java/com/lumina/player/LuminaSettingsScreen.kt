@@ -67,7 +67,7 @@ internal fun LuminaSettingsScreen(
                         null -> LuminaSettingsHub { category = it.name }
 
                         LuminaPage.Appearance -> LuminaSection {
-                            LuminaChoices("Theme", listOf("System", "Light", "Dark"), mode, setMode)
+                            LuminaChoices("Theme", listOf("System", "Light", "Dark", "AMOLED"), mode, setMode)
                             val motionModes = listOf("Smooth", "Fast", "Off")
                             LuminaChoices("UI transitions", motionModes, motionModes.indexOf(prefs.getString("ui_motion", "Smooth")).coerceAtLeast(0)) { string("ui_motion", motionModes[it]) }
                             Text("Fast reduces animation time; Off disables Lumina custom transitions.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)

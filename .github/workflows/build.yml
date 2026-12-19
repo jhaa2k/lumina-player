@@ -2,7 +2,7 @@ name: Android APK
 
 on:
   push:
-    branches: [main, upgrade/lumina-pro, upgrade/lumina-pro-next, upgrade/lumina-pro-privacy, upgrade/lumina-modern-player, upgrade/lumina-offline, upgrade/lumina-clean-settings, upgrade/lumina-ui-refinement, upgrade/lumina-performance]
+    branches: [main, upgrade/lumina-pro, upgrade/lumina-pro-next, upgrade/lumina-pro-privacy, upgrade/lumina-modern-player, upgrade/lumina-offline, upgrade/lumina-clean-settings, upgrade/lumina-ui-refinement, upgrade/lumina-performance, upgrade/lumina-offline-06]
     tags: ['v*']
   pull_request:
     branches: [main]
@@ -19,6 +19,23 @@ jobs:
     env:
       IS_RELEASE: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
     steps:
+      - name: Check release signing configuration
+        if: github.event_name != 'pull_request'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          missing=()
+          for key in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            [[ -n "${!key}" ]] || missing+=("$key")
+          done
+          if (( ${#missing[@]} )); then
+            echo "Release signing configuration missing: ${missing[*]}"
+          else
+            echo "Release signing variables configured; certificate continuity not yet verified."
+          fi
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
