@@ -269,7 +269,11 @@ private fun App(external: Uri?, backgroundAudio: ProBackgroundAudio, appLock: Pr
                 queue = playbackQueue.map { it.title },
                 queueIndex = queueIndex,
                 onQueueJump = { jumpTo(it) },
-                onEnded = { if (prefs.getBoolean("pro_autonext", true)) jumpTo(queueIndex + 1) },
+                onEnded = {
+                    nextLuminaQueueIndex(queueIndex, playbackQueue.size,
+                        prefs.getBoolean("pro_autonext", true),
+                        prefs.getString("pro_repeat_mode", "Off") == "Queue")?.let { jumpTo(it) }
+                },
                 onBack = {
                     playingUri = null
                     scope.launch {
@@ -1185,7 +1189,7 @@ class GesturePlayerView @JvmOverloads constructor(
 }
 
 private enum class SwipeAxis { Seek, Brightness, Volume, Queue, Disabled }
-private data class PlaybackHud(val label: String, val value: Float? = null, val dial: LuminaDialSide? = null)
+private data class PlaybackHud(val label: String, val value: Float? = null, val dial: LuminaDialSide? = null, val maximum: Float = 1f)
 
 private tailrec fun playerActivity(context: Context): ComponentActivity? = when (context) {
     is ComponentActivity -> context
@@ -1262,6 +1266,11 @@ private fun PlayerScreen(
     var hud by remember { mutableStateOf<PlaybackHud?>(null) }
     var hudRevision by remember { mutableIntStateOf(0) }
     var nativeView by remember { mutableStateOf<PlayerView?>(null) }
+    SideEffect {
+        val texture = nativeView?.videoSurfaceView as? android.view.TextureView
+        popupHost.capture = if (texture != null && !pip && !locked && !playbackFailed && !incognito && !appLockEnabled)
+            LuminaPopupCapture(texture, activelyPlaying) else null
+    }
     val originalBrightness = remember(window) { window?.attributes?.screenBrightness ?: -1f }
     var brightness by remember(window) {
         mutableFloatStateOf(if (originalBrightness >= 0f) originalBrightness else {
@@ -1277,6 +1286,8 @@ private fun PlayerScreen(
             playbackParameters = androidx.media3.common.PlaybackParameters(
                 initialSpeed, if (preferences.getBoolean("pro_pitch_lock", true)) 1f else initialSpeed,
             )
+            repeatMode = if (preferences.getString("pro_repeat_mode", "Off") == "Video")
+                Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true)
             setHandleAudioBecomingNoisy(true)
             setMediaItem(MediaItem.fromUri(uri), startPosition)
@@ -1287,8 +1298,10 @@ private fun PlayerScreen(
     val exports = rememberProExportControls(player, texture = { nativeView?.videoSurfaceView as? android.view.TextureView },
         enabled = !incognito && !pip)
     val eq = remember(player) { LuminaEqSession(ctx) }
-    fun feedback(label: String, progress: Float? = null, dial: LuminaDialSide? = null) {
-        hud = PlaybackHud(label, progress, dial)
+    val playerVolume = remember(player) { LuminaPlayerVolume(ctx, luminaVolumeCap(preferences.getInt(LUMINA_VOLUME_CAP_KEY, 200))) }
+    var volumeState by remember(playerVolume) { mutableStateOf(playerVolume.snapshot()) }
+    fun feedback(label: String, progress: Float? = null, dial: LuminaDialSide? = null, maximum: Float = 1f) {
+        hud = PlaybackHud(label, progress, dial, maximum)
         hudRevision++
     }
     val lastCheckpoint = remember(player) { arrayOfNulls<Pair<Long, Long>>(1) }
@@ -1316,8 +1329,9 @@ private fun PlayerScreen(
         feedback("Brightness", brightness, LuminaDialSide.Brightness)
     }
     fun changeVolume(value: Float) {
-        player.volume = value.coerceIn(0f, 1f)
-        feedback("Player volume", player.volume, LuminaDialSide.Volume)
+        volumeState = playerVolume.set(value)
+        if (volumeState.systemFixed) feedback("Adjust volume on the connected device")
+        else feedback("Player volume", volumeState.level, LuminaDialSide.Volume, volumeState.maximum)
     }
     fun setTouchLock(value: Boolean) {
         locked = value
@@ -1325,6 +1339,13 @@ private fun PlayerScreen(
         showPlayerMenu = false
         if (value) controlsVisible = false else showOverlay()
         playerDebug(ctx, if (value) "Controls locked" else "Controls unlocked")
+    }
+    LaunchedEffect(playerVolume, showPictureSound) {
+        // Track hardware buttons, route changes and system safety limits while this player is open.
+        while (true) {
+            volumeState = playerVolume.snapshot()
+            delay(if (showPictureSound || volumeState.level > 1f) 250L else 1000L)
+        }
     }
     LaunchedEffect(hudRevision) {
         hud?.let { delay(if (it.dial != null) 1450 else 1200); hud = null }
@@ -1398,6 +1419,13 @@ private fun PlayerScreen(
     DisposableEffect(window) {
         onDispose { window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = originalBrightness } } }
     }
+    val keepScreenWhilePaused = remember(preferences) { preferences.getBoolean("pro_keep_awake_paused", false) }
+    DisposableEffect(window, activelyPlaying, pip, keepScreenWhilePaused) {
+        val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        val hadFlag = window?.attributes?.flags?.let { it and flag != 0 } == true
+        if (!pip && (activelyPlaying || keepScreenWhilePaused)) window?.addFlags(flag)
+        onDispose { if (!hadFlag) window?.clearFlags(flag) }
+    }
     DisposableEffect(immersive, view) {
         val bars = window?.let { WindowCompat.getInsetsController(it, view) }
         if (immersive) {
@@ -1408,7 +1436,11 @@ private fun PlayerScreen(
     }
     DisposableEffect(player) {
         val l = object : Player.Listener {
-            override fun onAudioSessionIdChanged(id: Int) { eq.attach(id) }
+            override fun onAudioSessionIdChanged(id: Int) {
+                eq.attach(id)
+                playerVolume.attach(id)
+                volumeState = playerVolume.snapshot()
+            }
             override fun onVideoSizeChanged(size: VideoSize) { videoSize = size }
             override fun onIsPlayingChanged(value: Boolean) {
                 activelyPlaying = value
@@ -1422,7 +1454,10 @@ private fun PlayerScreen(
                     playerDebug(ctx, "Playback ready")
 
                 }
-                if (playbackState == Player.STATE_ENDED) { savePosition(); onEnded() }
+                if (playbackState == Player.STATE_ENDED) {
+                    savePosition()
+                    if (player.playWhenReady && !player.getPauseAtEndOfMediaItems()) onEnded()
+                }
             }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 playerDebug(ctx, "Player error: ${error.errorCodeName}")
@@ -1439,6 +1474,10 @@ private fun PlayerScreen(
         }
         player.addListener(l)
         eq.attach(player.audioSessionId)
+        playerVolume.attach(player.audioSessionId)
+        volumeState = playerVolume.snapshot()
+        val savedStream = activity?.volumeControlStream
+        activity?.volumeControlStream = android.media.AudioManager.STREAM_MUSIC
         lifecycle?.addObserver(observer)
         onDispose {
             (activity as? MainActivity)?.playbackTouches = null
@@ -1446,6 +1485,8 @@ private fun PlayerScreen(
             savePosition()
             player.removeListener(l)
             eq.close()
+            playerVolume.close()
+            if (savedStream != null) activity?.volumeControlStream = savedStream
             player.release()
         }
     }
@@ -1521,7 +1562,7 @@ private fun PlayerScreen(
                             }
                             playerDebug(ctx, "Drag began: $axis")
                             initialPosition = player.currentPosition
-                            initialLevel = if (axis == SwipeAxis.Brightness) brightness else player.volume
+                            initialLevel = if (axis == SwipeAxis.Brightness) brightness else playerVolume.snapshot().level
                         }
                         when (axis) {
                             SwipeAxis.Brightness -> changeBrightness(initialLevel - dy / height.coerceAtLeast(1) * 1.65f * gestureSettings.brightnessSensitivity)
@@ -1573,13 +1614,7 @@ private fun PlayerScreen(
             },
             modifier = if (pip || immersive) Modifier.fillMaxSize() else Modifier.fillMaxSize().safeDrawingPadding(),
         )
-        if (!pip && !locked && !playbackFailed && !incognito && !appLockEnabled && popupHost.openCount > 0 && controls.popup.blur > 0) {
-            LuminaPopupBackdrop(nativeView?.videoSurfaceView as? android.view.TextureView, controls.popup.blur, activelyPlaying, if (immersive) Modifier.matchParentSize() else Modifier.matchParentSize().safeDrawingPadding())
-        }
         if (!pip && !locked && !playbackFailed && controlsVisible && !popupActive) {
-            if (popupHost.openCount == 0 && !incognito && !appLockEnabled && controls.blur > 0 && !highContrast) {
-                LuminaVideoBackdrop(nativeView?.videoSurfaceView as? android.view.TextureView, controls.blur, controls.compact || shortPlayer, controls.skip, controls.radius, activelyPlaying, Modifier.matchParentSize())
-            }
             if (gestureSettings.master && gestureSettings.singleTap) {
                 Box(Modifier.matchParentSize().clickable(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
@@ -1600,7 +1635,7 @@ private fun PlayerScreen(
         val overlay = hud
         if (overlay != null && !locked && !playbackFailed && !pip && !popupActive) {
             if (overlay.dial != null && overlay.value != null) {
-                LuminaEdgeDial(overlay.dial, overlay.value, playerAccent, Modifier.matchParentSize().safeDrawingPadding())
+                LuminaEdgeDial(overlay.dial, overlay.value, playerAccent, Modifier.matchParentSize().safeDrawingPadding(), maximum = overlay.maximum)
             } else Surface(Modifier.align(Alignment.Center).padding(20.dp), shape = RoundedCornerShape(16.dp), color = Color(0xE61C211D), contentColor = Color.White) {
                 Column(Modifier.widthIn(min = 160.dp).padding(horizontal = 18.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(overlay.label, style = MaterialTheme.typography.titleSmall)
@@ -1669,11 +1704,10 @@ private fun PlayerScreen(
         }
     }
     CompositionLocalProvider(LocalLuminaRuler provides controls.ticks) {
-        ProPlaybackControls(player, showProPlayback) { showProPlayback = false }
+        ProPlaybackControls(player, showProPlayback, queue.size >= 2) { showProPlayback = false }
     }
     if (showPlayerMenu && !pip && !locked) LuminaPopupPanel(
         onDismissRequest = { showPlayerMenu = false; showOverlay() },
-        dockedLandscape = landscape,
     ) {
         fun closeMenu() { showPlayerMenu = false; showOverlay() }
         Column(Modifier.fillMaxWidth()) {
@@ -1762,7 +1796,6 @@ private fun PlayerScreen(
         playerDebug(ctx, "Manual angle $selected")
     }, { showRotate = false })
     if (showPictureSound && !pip) {
-        var gain by remember { mutableFloatStateOf(player.volume) }
         LuminaAlertDialog(onDismissRequest = { showPictureSound = false }, title = { Text("Brightness and volume") }, text = {
             Column {
                 Text("Screen brightness")
@@ -1773,8 +1806,14 @@ private fun PlayerScreen(
                         android.provider.Settings.System.SCREEN_BRIGHTNESS, 128) / 255f).coerceIn(0f, 1f)
                     showPictureSound = false
                 }) { Text("Use system brightness") }
-                Text("Player volume")
-                LuminaRulerSlider(gain, { gain = it; changeVolume(it) })
+                Text("Volume · ${kotlin.math.round(volumeState.level * 100f).toInt()}%")
+                if (volumeState.systemFixed) {
+                    Text("Adjust volume on the connected device.", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    LuminaRulerSlider(volumeState.level, ::changeVolume, valueRange = 0f..volumeState.maximum)
+                    Text(if (volumeState.maximum > 1f) "Up to 100% changes media volume. Above 100% boosts Lumina only."
+                        else "Volume boost is disabled or unavailable for this audio session.", style = MaterialTheme.typography.bodySmall)
+                }
             }
         }, confirmButton = { TextButton(onClick = { showPictureSound = false }) { Text("Done") } })
     }

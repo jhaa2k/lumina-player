@@ -211,27 +211,29 @@ internal fun LuminaEqualizerSheet(session: LuminaEqSession? = null, onClose: () 
                     modifier = Modifier.semantics { contentDescription = "Enable equalizer" },
                 )
             }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for ((name, values) in curves + saved) {
-                    FilterChip(
-                        selected = profile.preset == name,
-                        onClick = { commit(profile.copy(preset = name, gains = values)) },
-                        label = { Text(name) },
-                    )
+            var showSaved by remember { mutableStateOf(false) }
+            val visiblePresets = curves.keys.toList() + customPreset + (if (showSaved) saved.keys else emptySet())
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val columns = (maxWidth.value / 106f).toInt().coerceIn(1, 4)
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    visiblePresets.chunked(columns).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            row.forEach { preset ->
+                                LuminaPanelTile(Mark.Equalizer, preset, selected = profile.preset == preset,
+                                    modifier = Modifier.weight(1f)) {
+                                    val values = if (preset == customPreset) frequencies.indices.map { index ->
+                                        runCatching { prefs.getInt(luminaEqGainKey(index), 0) }.getOrDefault(0).coerceIn(-10, 10)
+                                    } else (curves[preset] ?: saved[preset] ?: profile.gains)
+                                    commit(profile.copy(preset = preset, gains = values))
+                                }
+                            }
+                            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
                 }
-                FilterChip(
-                    selected = profile.preset == customPreset,
-                    onClick = {
-                        commit(profile.copy(
-                            preset = customPreset,
-                            gains = frequencies.indices.map { index ->
-                                runCatching { prefs.getInt(luminaEqGainKey(index), 0) }
-                                    .getOrDefault(0).coerceIn(-10, 10)
-                            },
-                        ))
-                    },
-                    label = { Text(customPreset) },
-                )
+            }
+            if (saved.isNotEmpty()) TextButton(onClick = { showSaved = !showSaved }) {
+                Text(if (showSaved) "Hide saved presets" else "Show saved presets (${saved.size})")
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { name = ""; naming = true }, enabled = saved.size < 50) { Text("Save preset") }

@@ -218,6 +218,12 @@ echo "Portrait options header: ($grid_x, $grid_y) of $w x $h"
 [[ "$grid_y" -gt "$(( h / 4 ))" ]]
 find_label 'Audio tracks'
 adb exec-out screencap -p > dist/screenshots/08-playback-grid-portrait.png
+tap_label 'Audio tracks'
+read -r audio_x audio_y <<< "$(find_label 'Audio tracks')"
+[[ "$audio_y" -gt "$(( h / 2 ))" ]]
+adb exec-out screencap -p > dist/screenshots/12-audio-panel-portrait.png
+adb shell input keyevent 4
+tap_label 'Playback options'
 tap_label 'Customize controls'
 find_label 'Tick marks on sliders'
 if node_center 'Seek timeline' >/dev/null 2>&1; then echo 'Transport was exposed behind the modal' >&2; exit 1; fi
@@ -253,5 +259,9 @@ echo "Landscape options header: ($grid_x, $grid_y) of $lw x $lh"
 [[ "$grid_x" -gt "$(( lw / 2 ))" ]]
 find_label 'Audio tracks'
 adb exec-out screencap -p > dist/screenshots/09-playback-grid-landscape.png
+tap_label 'Audio tracks'
+read -r audio_x audio_y <<< "$(find_label 'Audio tracks')"
+[[ "$audio_x" -gt "$(( lw / 2 ))" ]]
+adb exec-out screencap -p > dist/screenshots/13-audio-panel-landscape.png
 adb shell input keyevent 4
 find_label 'Seek timeline'

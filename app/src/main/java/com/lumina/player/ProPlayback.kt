@@ -62,7 +62,7 @@ private fun playbackClock(ms: Long): String {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ProPlaybackControls(player: ExoPlayer, visible: Boolean, onDismiss: () -> Unit) {
+internal fun ProPlaybackControls(player: ExoPlayer, visible: Boolean, hasQueue: Boolean, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val visibleNow by rememberUpdatedState(visible)
     val settings = remember(context) { context.getSharedPreferences("lumina", 0) }
@@ -78,7 +78,7 @@ internal fun ProPlaybackControls(player: ExoPlayer, visible: Boolean, onDismiss:
     var canSetMarks by remember(player) { mutableStateOf(false) }
     var canSleepAtEnd by remember(player) { mutableStateOf(false) }
     var canSetSpeed by remember(player) { mutableStateOf(player.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) }
-    var repeat by remember(player) { mutableIntStateOf(player.repeatMode) }
+    var repeat by remember(player) { mutableStateOf(settings.getString("pro_repeat_mode", "Off") ?: "Off") }
     var showCustom by remember(player) { mutableStateOf(false) }
     var custom by remember(player) { mutableStateOf("") }
     var fade by remember(settings) { mutableStateOf(settings.getBoolean("pro_sleep_fade", true)) }
@@ -153,7 +153,6 @@ internal fun ProPlaybackControls(player: ExoPlayer, visible: Boolean, onDismiss:
             override fun onEvents(engine: Player, events: Player.Events) {
                 updateAvailability()
                 if (events.contains(Player.EVENT_PLAYBACK_PARAMETERS_CHANGED)) speed = engine.playbackParameters.speed
-                if (events.contains(Player.EVENT_REPEAT_MODE_CHANGED)) repeat = engine.repeatMode
                 if (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) && engine.playbackState == Player.STATE_ENDED) {
                     if (sleep == ProSleep.EndOfVideo) disarmSleep(true)
                     else if (markerB != null && engine.playWhenReady) markerA?.let { engine.seekTo(it) }
@@ -260,13 +259,20 @@ internal fun ProPlaybackControls(player: ExoPlayer, visible: Boolean, onDismiss:
                 if (!canSetSpeed) Text("Speed control isn’t available for this source.")
 
                 HorizontalDivider()
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Repeat this video", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                    Switch(
-                        checked = repeat == Player.REPEAT_MODE_ONE,
-                        onCheckedChange = { player.repeatMode = if (it) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF },
-                        enabled = sleep != ProSleep.EndOfVideo,
-                    )
+                Text("Repeat", style = MaterialTheme.typography.titleSmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Off", "Video", "Queue").forEach { option ->
+                        FilterChip(
+                            selected = option == if (!hasQueue && repeat == "Queue") "Off" else repeat,
+                            onClick = {
+                                repeat = option
+                                settings.edit().putString("pro_repeat_mode", option).apply()
+                                player.repeatMode = if (option == "Video") Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+                            },
+                            enabled = sleep != ProSleep.EndOfVideo && (option != "Queue" || hasQueue),
+                            label = { Text(option) },
+                        )
+                    }
                 }
                 Text("A–B loop", style = MaterialTheme.typography.titleSmall)
                 val a = markerA

@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      IS_RELEASE: ${{ github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish signed Lumina Player v0.6.1')) }}
+      IS_RELEASE: ${{ github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish signed Lumina Player v0.6.2')) }}
     steps:
       - name: Check release signing configuration
         if: github.event_name != 'pull_request'
@@ -112,7 +112,7 @@ jobs:
           if [[ "$IS_RELEASE" == true ]]; then
             version=$(sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p" "$RUNNER_TEMP/lumina-badging.txt")
             intended_tag="$GITHUB_REF_NAME"
-            if [[ "$GITHUB_REF_TYPE" == branch ]]; then intended_tag=v0.6.1; fi
+            if [[ "$GITHUB_REF_TYPE" == branch ]]; then intended_tag=v0.6.2; fi
             if [[ "$intended_tag" != "v$version" ]]; then
               echo "::error::Tag $GITHUB_REF_NAME does not match APK version v$version."
               exit 1
@@ -156,7 +156,7 @@ jobs:
 
   release:
     name: Publish tagged release
-    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish signed Lumina Player v0.6.1'))
+    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish signed Lumina Player v0.6.2'))
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -177,5 +177,4 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             gh release create "$GITHUB_REF_NAME" dist/lumina-player.apk dist/SHA256SUMS.txt --verify-tag --generate-notes
           else
-            gh release create v0.6.1 dist/lumina-player.apk dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "Lumina Player 0.6.1" --notes "Signed update for v0.6.0. Compact Playback Options grid on the right in landscape and bottom in portrait. Compass-style tick-mark dials for brightness (left) and volume (right) appear during vertical swipes. Also adds remaining-time display, 4× zoom, 21:9 framing, pitch correction control, and audio-track Off. Local video playback stays offline."
-          fi
+            gh release create v0.6.2 dist/lumina-player.apk dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "Lumina Player 0.6.2" --notes "Signed in-place update for v0.6.1. Playback panels share the same dock and grid tile sizes. Backdrop blur is clipped to the open panel. Volume swipes control Android media to 100%, then add optional Lumina-only gain up to 200% where supported. Adds queue repeat and an optional keep-awake setting for paused playback. Local playback remains offline."

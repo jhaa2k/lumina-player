@@ -100,6 +100,7 @@ internal fun LuminaSettingsScreen(
                                 speeds.indexOf(prefs.getInt("player_speed", 100)).takeIf { it >= 0 } ?: 2) { number("player_speed", speeds[it]) }
                             LuminaToggle("Preserve pitch", prefs.getBoolean("pro_pitch_lock", true)) { flag("pro_pitch_lock", it) }
                             LuminaToggle("Auto-play next", prefs.getBoolean("pro_autonext", true)) { flag("pro_autonext", it) }
+                            LuminaToggle("Keep screen awake while paused", prefs.getBoolean("pro_keep_awake_paused", false)) { flag("pro_keep_awake_paused", it) }
                             LuminaToggle("Remember each video's angle", prefs.getBoolean("pro_remember_angle", true)) { flag("pro_remember_angle", it) }
                         }
                         LuminaPage.Controls -> LuminaSection {
@@ -115,6 +116,13 @@ internal fun LuminaSettingsScreen(
                         }
                         LuminaPage.Audio -> LuminaSection {
                             LuminaSettingAction("Equalizer") { sheet = "equalizer" }
+                            val cap = luminaVolumeCap(prefs.getInt(LUMINA_VOLUME_CAP_KEY, 200))
+                            LuminaChoices("Maximum video volume", luminaVolumeCaps.map { if (it == 100) "100% · Off" else "$it%" },
+                                luminaVolumeCaps.indexOf((cap * 100).toInt()).coerceAtLeast(0)) {
+                                number(LUMINA_VOLUME_CAP_KEY, luminaVolumeCaps[it])
+                            }
+                            Text("Above 100% changes only this video. Use low volume with headphones; device audio limits still apply.",
+                                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                             LuminaToggle("Fade out with sleep timer", prefs.getBoolean("pro_sleep_fade", true)) { flag("pro_sleep_fade", it) }
                         }
                         LuminaPage.Library -> LuminaSection {

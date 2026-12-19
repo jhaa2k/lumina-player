@@ -4,12 +4,12 @@ set -euo pipefail
 if [[ "${IS_RELEASE:-false}" == true ]]; then
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
-  if [[ "${GITHUB_REF_TYPE:-}" == branch || "${GITHUB_REF_NAME:-}" == v0.6.1 ]]; then
+  if [[ "${GITHUB_REF_TYPE:-}" == branch || "${GITHUB_REF_NAME:-}" == v0.6.2 ]]; then
     curl --fail --silent --show-error --location --retry 3 \
-      https://github.com/jhaa2k/lumina-player/releases/download/v0.6.0/lumina-player.apk \
+      https://github.com/jhaa2k/lumina-player/releases/download/v0.6.1/lumina-player.apk \
       -o "$tmp/previous.apk"
     adb install "$tmp/previous.apk"
-    adb shell dumpsys package com.lumina.player | grep -F 'versionName=0.6.0'
+    adb shell dumpsys package com.lumina.player | grep -F 'versionName=0.6.1'
   fi
   adb install -r dist/lumina-player.apk
   expected_version="$(sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p" "$RUNNER_TEMP/lumina-badging.txt")"
