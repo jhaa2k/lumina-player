@@ -1262,6 +1262,11 @@ private fun PlayerScreen(
     var hud by remember { mutableStateOf<PlaybackHud?>(null) }
     var hudRevision by remember { mutableIntStateOf(0) }
     var nativeView by remember { mutableStateOf<PlayerView?>(null) }
+    SideEffect {
+        val texture = nativeView?.videoSurfaceView as? android.view.TextureView
+        popupHost.capture = if (texture != null && !pip && !locked && !playbackFailed && !incognito && !appLockEnabled)
+            LuminaPopupCapture(texture, activelyPlaying) else null
+    }
     val originalBrightness = remember(window) { window?.attributes?.screenBrightness ?: -1f }
     var brightness by remember(window) {
         mutableFloatStateOf(if (originalBrightness >= 0f) originalBrightness else {
@@ -1573,13 +1578,7 @@ private fun PlayerScreen(
             },
             modifier = if (pip || immersive) Modifier.fillMaxSize() else Modifier.fillMaxSize().safeDrawingPadding(),
         )
-        if (!pip && !locked && !playbackFailed && !incognito && !appLockEnabled && popupHost.openCount > 0 && controls.popup.blur > 0) {
-            LuminaPopupBackdrop(nativeView?.videoSurfaceView as? android.view.TextureView, controls.popup.blur, activelyPlaying, if (immersive) Modifier.matchParentSize() else Modifier.matchParentSize().safeDrawingPadding())
-        }
         if (!pip && !locked && !playbackFailed && controlsVisible && !popupActive) {
-            if (popupHost.openCount == 0 && !incognito && !appLockEnabled && controls.blur > 0 && !highContrast) {
-                LuminaVideoBackdrop(nativeView?.videoSurfaceView as? android.view.TextureView, controls.blur, controls.compact || shortPlayer, controls.skip, controls.radius, activelyPlaying, Modifier.matchParentSize())
-            }
             if (gestureSettings.master && gestureSettings.singleTap) {
                 Box(Modifier.matchParentSize().clickable(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
@@ -1673,7 +1672,6 @@ private fun PlayerScreen(
     }
     if (showPlayerMenu && !pip && !locked) LuminaPopupPanel(
         onDismissRequest = { showPlayerMenu = false; showOverlay() },
-        dockedLandscape = landscape,
     ) {
         fun closeMenu() { showPlayerMenu = false; showOverlay() }
         Column(Modifier.fillMaxWidth()) {

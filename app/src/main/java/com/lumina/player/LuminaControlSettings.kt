@@ -89,11 +89,6 @@ internal fun LuminaOverlaySettings(
     LuminaRulerSlider(options.timeline.toFloat(), { onChange(options.copy(timeline = it.toInt())) }, valueRange = 1f..6f, steps = 4)
     Text("Timeline handle · ${options.thumb} dp")
     LuminaRulerSlider(options.thumb.toFloat(), { onChange(options.copy(thumb = it.toInt())) }, valueRange = 3f..9f, steps = 5)
-    Text("Backdrop blur · ${options.blur} dp")
-    if (android.os.Build.VERSION.SDK_INT >= 31) {
-        LuminaRulerSlider(options.blur.toFloat(), { onChange(options.copy(blur = it.toInt())) }, valueRange = 0f..24f)
-        Text("Experimental, low-resolution video backdrop. Off in private or locked sessions and high-contrast mode.", style = MaterialTheme.typography.bodySmall)
-    } else Text("Backdrop blur requires Android 12+. Transparency still works.", style = MaterialTheme.typography.bodySmall)
     Text("Player accent")
     val accentLabels = listOf("App theme", "Violet", "Ocean", "Amber", "Custom")
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -163,7 +158,7 @@ internal fun LuminaPopupPreferences(style: LuminaPopupStyle, onChange: (LuminaPo
     LuminaRulerSlider(style.opacity.toFloat(), { onChange(style.copy(opacity = it.toInt())) }, valueRange = 0f..100f)
     Text("Video backdrop blur · ${style.blur} dp")
     LuminaRulerSlider(style.blur.toFloat(), { onChange(style.copy(blur = it.toInt())) }, valueRange = 0f..24f)
-    Text("Low-resolution live video blur; off during incognito or app lock. No video frames are saved.", style = MaterialTheme.typography.bodySmall)
+    Text("Blur stays inside the pop-up. The rest of the video stays sharp. No frames are saved; off in private or locked sessions.", style = MaterialTheme.typography.bodySmall)
     Text("Background dim · ${style.dim}%")
     LuminaRulerSlider(style.dim.toFloat(), { onChange(style.copy(dim = it.toInt())) }, valueRange = 0f..100f)
     Text("Panel corner radius · ${style.radius} dp")
@@ -182,7 +177,7 @@ internal fun LuminaPopupPreferences(style: LuminaPopupStyle, onChange: (LuminaPo
     OutlinedButton(onClick = { preview = true }, modifier = Modifier.fillMaxWidth()) { Text("Preview pop-up") }
     if (preview) CompositionLocalProvider(LocalLuminaPopupStyle provides style) {
         LuminaAlertDialog(onDismissRequest = { preview = false }, title = { Text("Pop-up preview") },
-            text = { Text("Panel opacity ${style.opacity}% · Blur ${style.blur} dp. Video blur is visible during playback.") },
+            text = { Text("Panel opacity ${style.opacity}% · Blur ${style.blur} dp. Blur is visible inside the panel during playback.") },
             confirmButton = { TextButton(onClick = { preview = false }) { Text("Done") } })
     }
     TextButton(onClick = { onChange(LuminaPopupStyle()) }) { Text("Reset pop-up appearance") }
