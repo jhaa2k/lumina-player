@@ -2,6 +2,20 @@
 
 An offline video player for Android. Play videos from device storage, Android file providers, SD cards and USB folders. Lumina does not request Internet access, open stream URLs, or start new downloads. Previously saved videos appear under **Saved offline videos** when found.
 
+## Download
+
+[Download the signed Android APK](https://github.com/jhaa2k/lumina-player/releases/latest) for Android 8.0 and newer. Use the signed release, not the debug build, to update an existing signed installation.
+
+## Screenshots
+
+| Offline folder library | Playback options · Portrait | Settings |
+| --- | --- | --- |
+| ![Screenshot of the offline folder library in dark mode](docs/screenshots/library.jpg) | ![Screenshot of playback options docked at the bottom in portrait](docs/screenshots/playback-portrait.jpg) | ![Screenshot of the settings screen](docs/screenshots/settings.jpg) |
+
+![Screenshot of playback options docked on the right in landscape](docs/screenshots/playback-landscape.jpg)
+
+The player screenshots use a local test clip. Captured on the signed v0.6.2 build.
+
 ## Player
 
 - Media3 ExoPlayer with Lumina's own thin-line controls, skip buttons and tick-marked scrubbing.
