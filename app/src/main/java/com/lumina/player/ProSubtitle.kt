@@ -330,7 +330,7 @@ fun ProSubtitleControls(
         text = {
             Column(
                 Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Text("Local SRT, WebVTT, ASS and SSA. ASS/SSA uses Lumina styles; authored layout and animations aren’t retained. To use an embedded track, remove the external file first.", style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(enabled = pending == null, onClick = {

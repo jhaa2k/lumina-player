@@ -229,7 +229,7 @@ internal fun ProPlaybackControls(player: ExoPlayer, visible: Boolean, hasQueue: 
         text = {
             Column(
                 Modifier.fillMaxWidth().heightIn(max = 500.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Text("Speed: " + String.format(Locale.US, "%.2f×", scrubbed), style = MaterialTheme.typography.titleSmall)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

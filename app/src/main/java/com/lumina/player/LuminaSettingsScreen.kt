@@ -61,7 +61,7 @@ internal fun LuminaSettingsScreen(
             HorizontalDivider(color = colors.outlineVariant.copy(alpha = .6f))
             scrollStates.SaveableStateProvider(current?.name ?: "root") {
                 Column(Modifier.fillMaxWidth().weight(1f).luminaEnter(current?.name ?: "root").verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     @Suppress("UNUSED_VARIABLE") val refreshToken = generation
                     when (current) {
                         null -> LuminaSettingsHub { category = it.name }
@@ -177,14 +177,13 @@ private fun LuminaSettingsHub(onOpen: (LuminaPage) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         // Two cards only when there is enough room for their labels; larger text stays single-column.
         val twoColumns = maxWidth >= 590.dp && LocalDensity.current.fontScale <= 1.25f
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (twoColumns) {
                 LuminaPage.values().toList().chunked(2).forEach { pair ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                         pair.forEach { entry ->
                             LuminaCategoryTile(entry, Modifier.weight(1f)) { onOpen(entry) }
                         }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             } else LuminaPage.values().forEach { entry ->
@@ -206,8 +205,8 @@ private fun LuminaCategoryTile(entry: LuminaPage, modifier: Modifier, onOpen: ()
         color = colors.surface, shape = RoundedCornerShape(14.dp),
         border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .55f)),
     ) {
-        Row(Modifier.heightIn(min = 66.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.heightIn(min = 58.dp).padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Surface(shape = RoundedCornerShape(12.dp), color = colors.primaryContainer) {
                 Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
                     LuminaMark(entry.icon, colors.onPrimaryContainer)
@@ -238,7 +237,7 @@ private fun LuminaSection(content: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(shape = RoundedCornerShape(14.dp), color = colors.surface,
         border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .55f)), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
 }
 

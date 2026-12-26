@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.layout.*
@@ -100,7 +101,7 @@ private fun popupInk(style: LuminaPopupStyle): Color {
 private fun popupColors(style: LuminaPopupStyle): ColorScheme {
     val colors = MaterialTheme.colorScheme
     val ink = popupInk(style)
-    val bg = if (style.opacity >= 65) popupBackground(style) else Color(0xFF202521)
+    val bg = if (style.opacity >= 65) popupBackground(style) else Color(0xFF171B2D)
     val accent = luminaReadableAccent(colors.primary, bg, 4.5f)
     return colors.copy(onSurface = ink, onSurfaceVariant = ink.copy(alpha = .90f), primary = accent,
         onPrimary = luminaReadableInk(accent), outline = ink.copy(alpha = .60f),
@@ -123,7 +124,7 @@ internal fun LuminaAlertDialog(
     }
     LuminaPopupPanel(onDismissRequest = onDismissRequest) {
         val ink = MaterialTheme.colorScheme.onSurface
-        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 4.dp, bottom = 8.dp)) {
+        Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 2.dp, bottom = 6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f).semantics { heading() }) {
                     ProvideTextStyle(MaterialTheme.typography.titleMedium) { title?.invoke() }
@@ -167,7 +168,7 @@ internal fun LuminaPopupPanel(
                 contentAlignment = placement,
             ) {
                 val panelHeight = if (side || style == null) maxHeight.coerceAtMost(700.dp) else (maxHeight * .72f).coerceAtMost(620.dp)
-                val panelWidth = if (side && style != null) (maxWidth * .56f).coerceIn(232.dp, 384.dp) else 600.dp
+                val panelWidth = if (side && style != null) (maxWidth * .53f).coerceIn(232.dp, 360.dp) else 600.dp
                 val tint = if (style == null) colors.surface else popupBackground(style).copy(alpha = style.opacity / 100f)
                 Surface(
                     Modifier.widthIn(max = panelWidth).fillMaxWidth().heightIn(max = panelHeight).luminaEnter(Unit),
@@ -296,11 +297,13 @@ internal fun LuminaPanelTile(
         border = BorderStroke(1.dp, if (emphasized) colors.primary else ink.copy(alpha = .14f)),
     ) {
         Column(
-            Modifier.height(luminaTileHeight()).then(action).padding(horizontal = 9.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            Modifier.height(luminaTileHeight()).then(action).padding(horizontal = 6.dp, vertical = 5.dp),
+            verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            LuminaMark(mark, if (emphasized) colors.primary else ink, Modifier.size(18.dp))
-            Text(label, color = ink, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            LuminaMark(mark, if (emphasized) colors.primary else ink, Modifier.size(20.dp))
+            Spacer(Modifier.height(4.dp))
+            Text(label, color = ink, style = MaterialTheme.typography.labelMedium, maxLines = 2,
+                textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -313,4 +316,46 @@ internal fun LazyGridScope.playbackHeading(label: String) {
 }
 
 @Composable
-internal fun luminaTileHeight() = (76f + (LocalConfiguration.current.fontScale - 1f).coerceAtLeast(0f) * 40f).dp
+internal fun luminaTileHeight() = (66f + (LocalConfiguration.current.fontScale - 1f).coerceAtLeast(0f) * 48f).dp
+
+internal data class LuminaPanelOption(val mark: Mark, val label: String, val enabled: Boolean = true,
+                                     val selected: Boolean? = null, val action: () -> Unit)
+
+/** Balanced full-width rows: never reserve empty tile slots. Large text uses fewer columns. */
+internal fun luminaPanelRowSizes(count: Int, maxColumns: Int): List<Int> {
+    if (count <= 0) return emptyList()
+    val columns = maxColumns.coerceIn(1, 4)
+    val rows = (count + columns - 1) / columns
+    val base = count / rows
+    val extra = count % rows
+    return List(rows) { index -> base + if (index < extra) 1 else 0 }
+}
+
+@Composable
+internal fun LuminaPanelGrid(options: List<LuminaPanelOption>, modifier: Modifier = Modifier) {
+    if (options.isEmpty()) return
+    val fontScale = LocalConfiguration.current.fontScale
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val minWidth = if (fontScale > 1.3f) 132f else 99f
+        val columns = ((maxWidth.value + 6f) / (minWidth + 6f)).toInt().coerceIn(1, 4)
+        val rows = luminaPanelRowSizes(options.size, columns)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            var offset = 0
+            for (size in rows) {
+                val items = options.subList(offset, offset + size)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (item in items) LuminaPanelTile(item.mark, item.label, item.enabled, item.selected,
+                        modifier = Modifier.weight(1f), onClick = item.action)
+                }
+                offset += size
+            }
+        }
+    }
+}
+
+@Composable
+internal fun LuminaPanelSection(label: String, options: List<LuminaPanelOption>) {
+    Text(label, Modifier.padding(top = 4.dp, bottom = 1.dp).semantics { heading() },
+        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+    LuminaPanelGrid(options)
+}

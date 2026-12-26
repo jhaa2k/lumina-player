@@ -93,7 +93,7 @@ internal fun LuminaOverlaySettings(
     val accentLabels = listOf("App theme", "Violet", "Ocean", "Amber", "Custom")
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         accentLabels.forEachIndexed { i, label ->
-            FilterChip((if (options.accent < 0) 4 else options.accent) == i, { onChange(options.copy(accent = if (i == 4) options.accent.takeIf { it < 0 } ?: 0xFFC7F4A8.toInt() else i)) }, { Text(label) })
+            FilterChip((if (options.accent < 0) 4 else options.accent) == i, { onChange(options.copy(accent = if (i == 4) options.accent.takeIf { it < 0 } ?: 0xFF8FE3FF.toInt() else i)) }, { Text(label) })
         }
     }
     if (options.accent < 0) LuminaColorEditor(options.accent) { onChange(options.copy(accent = it)) }
@@ -132,11 +132,11 @@ internal fun LuminaOverlayDialog(options: LuminaControlOptions, onChange: (Lumin
     val scroll = rememberScrollState()
     LaunchedEffect(panel) { scroll.scrollTo(0) }
     LuminaAlertDialog(onDismissRequest = onClose, title = { Text("Customize player") }, text = {
-        Column(Modifier.heightIn(max = 400.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.heightIn(max = 400.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Controls", "Pop-ups").forEachIndexed { i, label -> FilterChip(panel == i, { panel = i }, { Text(label) }) }
             }
-            Column(Modifier.weight(1f, fill = false).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (panel == 0) LuminaOverlaySettings(options, onChange) else LuminaPopupPreferences(options.popup) { onChange(options.copy(popup = it)) }
             }
         }

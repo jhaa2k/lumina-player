@@ -190,10 +190,13 @@ internal fun LuminaEqualizerSheet(session: LuminaEqSession? = null, onClose: () 
     LuminaPopupPanel(onDismissRequest = onClose) {
         Column(
             Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            Text("Equalizer", style = MaterialTheme.typography.headlineSmall)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Equalizer", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                ActionMark(Mark.Close, "Close equalizer", MaterialTheme.colorScheme.onSurface, onClose)
+            }
             Text(
                 when (session?.status) {
                     LuminaEqStatus.Available -> "Applies live to this video. Your profile is saved."
@@ -213,25 +216,14 @@ internal fun LuminaEqualizerSheet(session: LuminaEqSession? = null, onClose: () 
             }
             var showSaved by remember { mutableStateOf(false) }
             val visiblePresets = curves.keys.toList() + customPreset + (if (showSaved) saved.keys else emptySet())
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val columns = (maxWidth.value / 106f).toInt().coerceIn(1, 4)
-                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    visiblePresets.chunked(columns).forEach { row ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                            row.forEach { preset ->
-                                LuminaPanelTile(Mark.Equalizer, preset, selected = profile.preset == preset,
-                                    modifier = Modifier.weight(1f)) {
-                                    val values = if (preset == customPreset) frequencies.indices.map { index ->
-                                        runCatching { prefs.getInt(luminaEqGainKey(index), 0) }.getOrDefault(0).coerceIn(-10, 10)
-                                    } else (curves[preset] ?: saved[preset] ?: profile.gains)
-                                    commit(profile.copy(preset = preset, gains = values))
-                                }
-                            }
-                            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-                        }
-                    }
+            LuminaPanelGrid(visiblePresets.map { preset ->
+                LuminaPanelOption(Mark.Equalizer, preset, selected = profile.preset == preset) {
+                    val values = if (preset == customPreset) frequencies.indices.map { index ->
+                        runCatching { prefs.getInt(luminaEqGainKey(index), 0) }.getOrDefault(0).coerceIn(-10, 10)
+                    } else curves[preset] ?: saved[preset] ?: profile.gains
+                    commit(profile.copy(preset = preset, gains = values))
                 }
-            }
+            })
             if (saved.isNotEmpty()) TextButton(onClick = { showSaved = !showSaved }) {
                 Text(if (showSaved) "Hide saved presets" else "Show saved presets (${saved.size})")
             }
@@ -242,25 +234,24 @@ internal fun LuminaEqualizerSheet(session: LuminaEqSession? = null, onClose: () 
             for ((index, frequency) in frequencies.withIndex()) {
                 val label = when (index) { 3 -> "3.6 kHz"; 4 -> "14 kHz"; else -> "$frequency Hz" }
                 val level = profile.gains[index]
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(label, style = MaterialTheme.typography.labelLarge)
-                    Text("${if (level > 0) "+" else ""}$level dB", style = MaterialTheme.typography.labelLarge)
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(56.dp))
+                    LuminaRulerSlider(
+                        value = level.toFloat(),
+                        onValueChange = { f ->
+                            profile = profile.copy(preset = customPreset,
+                                gains = profile.gains.toMutableList().apply { this[index] = f.roundToInt() })
+                            pending = true
+                            session?.preview(profile)
+                        },
+                        onValueChangeFinished = { commit(profile) },
+                        valueRange = -10f..10f, steps = 19,
+                        modifier = Modifier.weight(1f).semantics { contentDescription = "$label gain" },
+                    )
+                    Text("${if (level > 0) "+" else ""}$level dB", style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.width(46.dp), maxLines = 2)
                 }
-                LuminaRulerSlider(
-                    value = level.toFloat(),
-                    onValueChange = { f ->
-                        profile = profile.copy(
-                            preset = customPreset,
-                            gains = profile.gains.toMutableList().apply { this[index] = f.roundToInt() },
-                        )
-                        pending = true
-                        session?.preview(profile)
-                    },
-                    onValueChangeFinished = { commit(profile) },
-                    valueRange = -10f..10f,
-                    steps = 19,
-                    modifier = Modifier.semantics { contentDescription = "$label gain" },
-                )
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = {

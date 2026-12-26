@@ -41,7 +41,7 @@ internal suspend fun luminaCopyVideos(context: Context, targetTree: Uri, videos:
         for (video in videos) {
             var created: Uri? = null
             try {
-                val mime = resolver.getType(video.uri)?.takeIf { it.startsWith("video/") } ?: "video/mp4"
+                val mime = resolver.getType(video.uri)?.takeIf { it.startsWith("video/") } ?: android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(video.name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT)) ?: "application/octet-stream"
                 val destination = DocumentsContract.createDocument(resolver, parent, mime, video.name)
                     ?: throw IOException("Destination unavailable")
                 created = destination

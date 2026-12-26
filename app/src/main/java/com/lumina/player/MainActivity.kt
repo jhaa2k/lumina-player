@@ -910,13 +910,13 @@ private fun Library(mode: Int, recent: RecentVideo?, library: ProLibraryStore, b
 private fun LibrarySheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, modifier = Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
                 ActionMark(Mark.Close, "Close $title", MaterialTheme.colorScheme.onSurface, onDismiss)
             }
-            Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+            Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp), content = content)
         }
     }
 }
@@ -926,7 +926,7 @@ private fun LibrarySheet(title: String, onDismiss: () -> Unit, content: @Composa
 private fun LibraryPicks(title: String, choices: List<String>, selected: Int, choose: (Int) -> Unit) {
     Column {
         Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             choices.forEachIndexed { index, label ->
                 FilterChip(selected = index == selected, onClick = { choose(index) }, label = { Text(label) },
                     modifier = Modifier.heightIn(min = 48.dp))
@@ -940,8 +940,8 @@ private fun LibraryAction(label: String, mark: Mark, action: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(onClick = action, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp),
         color = colors.surfaceVariant.copy(alpha = .45f)) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LuminaMark(mark, colors.primary)
             Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         }
@@ -950,7 +950,7 @@ private fun LibraryAction(label: String, mark: Mark, action: () -> Unit) {
 
 @Composable
 private fun LibrarySwitch(label: String, checked: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).toggleable(value = checked,
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = checked,
         role = androidx.compose.ui.semantics.Role.Switch, onValueChange = change),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
@@ -1936,60 +1936,56 @@ private fun PlayerScreen(
                 Text("Playback options", Modifier.weight(1f).semantics { heading(); contentDescription = "Playback options panel" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 ActionMark(Mark.Close, "Close options", MaterialTheme.colorScheme.onSurface) { showPlayerMenu = false; showOverlay() }
             }
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = (if (config.fontScale > 1.35f) 138 else 106).dp),
-                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
-                contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp),
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
-                playbackHeading("Playback")
-                playbackTile(Mark.Play, "Playback tools") { closeMenu(); showProPlayback = true }
-                playbackTile(Mark.Captions, "Subtitle tools") { closeMenu(); showProSubtitle = true }
-                playbackTile(Mark.Sound, "Audio tracks") { closeMenu(); showAudioTracks = true }
-                playbackTile(Mark.Equalizer, "Equalizer") { closeMenu(); showEq = true }
-                playbackTile(Mark.Clock, "Go to time") { closeMenu(); showGoTo = true }
-                playbackTile(Mark.Settings, "Customize controls") { closeMenu(); showCustomize = true }
-                playbackTile(Mark.Gesture, "Gesture settings") { closeMenu(); showGestureSettings = true }
-                playbackHeading("Display")
-                playbackTile(Mark.Brightness, "Brightness and volume") { closeMenu(); showPictureSound = true }
-                playbackTile(Mark.Lock, "Lock controls") { setTouchLock(true) }
-                playbackTile(Mark.Rotate, "Rotate video or screen") { closeMenu(); showRotate = true }
-                playbackTile(if (immersive) Mark.Collapse else Mark.Expand, if (immersive) "Exit fullscreen" else "Fullscreen") { closeMenu(); immersive = !immersive }
-                playbackHeading("Video framing")
-                val framingModes = ProFrameMode.values().filter { it != ProFrameMode.Fill }
-                framingModes.forEach { mode ->
+            Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
+                .padding(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                LuminaPanelSection("Playback", listOf(
+                    LuminaPanelOption(Mark.Play, "Playback tools") { closeMenu(); showProPlayback = true },
+                    LuminaPanelOption(Mark.Captions, "Subtitle tools") { closeMenu(); showProSubtitle = true },
+                    LuminaPanelOption(Mark.Sound, "Audio tracks") { closeMenu(); showAudioTracks = true },
+                    LuminaPanelOption(Mark.Equalizer, "Equalizer") { closeMenu(); showEq = true },
+                    LuminaPanelOption(Mark.Clock, "Go to time") { closeMenu(); showGoTo = true },
+                    LuminaPanelOption(Mark.Settings, "Customize controls") { closeMenu(); showCustomize = true },
+                    LuminaPanelOption(Mark.Gesture, "Gesture settings") { closeMenu(); showGestureSettings = true },
+                ))
+                LuminaPanelSection("Display", listOf(
+                    LuminaPanelOption(Mark.Brightness, "Brightness and volume") { closeMenu(); showPictureSound = true },
+                    LuminaPanelOption(Mark.Lock, "Lock controls") { setTouchLock(true) },
+                    LuminaPanelOption(Mark.Rotate, "Rotate video or screen") { closeMenu(); showRotate = true },
+                    LuminaPanelOption(if (immersive) Mark.Collapse else Mark.Expand, if (immersive) "Exit fullscreen" else "Fullscreen") { closeMenu(); immersive = !immersive },
+                ))
+                LuminaPanelSection("Video framing", ProFrameMode.values().filter { it != ProFrameMode.Fill }.map { mode ->
                     val selected = fit == mode.name || (mode == ProFrameMode.Crop && fit == ProFrameMode.Fill.name)
-                    playbackTile(Mark.Expand, mode.label, selected = selected) {
+                    LuminaPanelOption(Mark.Expand, mode.label, selected = selected) {
                         fit = mode.name; videoZoom = 1f; zoomX = .5f; zoomY = .5f
                         preferences.edit().putString("player_fit", fit).apply()
                         feedback(mode.label); playerDebug(ctx, "Video size ${mode.name}")
                     }
-                }
-                playbackHeading("Video & library")
-                playbackTile(Mark.Info, "Video information") { closeMenu(); showVideoInfo = true }
-                if (!incognito) playbackTile(Mark.Camera, "Save frame as PNG") { closeMenu(); exports.saveFrame() }
-                if (!incognito && uri.scheme in setOf("content", "file")) playbackTile(Mark.Scissors, "Export MP4 clip") { closeMenu(); exports.openClip() }
-                if (queue.isNotEmpty()) {
-                    playbackTile(Mark.Queue, "Playlist queue") { closeMenu(); showQueue = true }
-                    playbackTile(Mark.SkipBack, "Previous video", enabled = queueIndex > 0) { closeMenu(); onQueueJump(queueIndex - 1) }
-                    playbackTile(Mark.SkipForward, "Next video", enabled = queueIndex + 1 < queue.size) { closeMenu(); onQueueJump(queueIndex + 1) }
-                }
-                if (onFavorite != null) playbackTile(Mark.Heart, "Toggle favorite") {
-                    closeMenu()
-                    playerScope.launch {
-                        runCatching { onFavorite() }.onSuccess { feedback(if (it) "Added to favorites" else "Removed from favorites") }
-                            .onFailure { feedback("Could not save favorite") }
+                })
+                LuminaPanelSection("Video & library", buildList {
+                    add(LuminaPanelOption(Mark.Info, "Video information") { closeMenu(); showVideoInfo = true })
+                    if (!incognito) add(LuminaPanelOption(Mark.Camera, "Save frame as PNG") { closeMenu(); exports.saveFrame() })
+                    if (!incognito && uri.scheme in setOf("content", "file")) add(LuminaPanelOption(Mark.Scissors, "Export MP4 clip") { closeMenu(); exports.openClip() })
+                    if (queue.isNotEmpty()) {
+                        add(LuminaPanelOption(Mark.Queue, "Playlist queue") { closeMenu(); showQueue = true })
+                        add(LuminaPanelOption(Mark.SkipBack, "Previous video", enabled = queueIndex > 0) { closeMenu(); onQueueJump(queueIndex - 1) })
+                        add(LuminaPanelOption(Mark.SkipForward, "Next video", enabled = queueIndex + 1 < queue.size) { closeMenu(); onQueueJump(queueIndex + 1) })
                     }
-                }
-                if (!appLockEnabled && ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
-                    playbackTile(Mark.PictureInPicture, "Picture-in-picture") { closeMenu(); enterPip() }
-                }
-                if (!appLockEnabled && !incognito) playbackTile(Mark.Headphones, "Play audio in background") {
-                    closeMenu()
-                    if (backgroundAudio.startFrom(player, title, privateItem = false)) onBack()
-                    else feedback("Background audio is unavailable for this video")
-                }
+                    if (onFavorite != null) add(LuminaPanelOption(Mark.Heart, "Toggle favorite") {
+                        closeMenu()
+                        playerScope.launch {
+                            runCatching { onFavorite() }.onSuccess { feedback(if (it) "Added to favorites" else "Removed from favorites") }
+                                .onFailure { feedback("Could not save favorite") }
+                        }
+                    })
+                    if (!appLockEnabled && ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE))
+                        add(LuminaPanelOption(Mark.PictureInPicture, "Picture-in-picture") { closeMenu(); enterPip() })
+                    if (!appLockEnabled && !incognito) add(LuminaPanelOption(Mark.Headphones, "Play audio in background") {
+                        closeMenu()
+                        if (backgroundAudio.startFrom(player, title, privateItem = false)) onBack()
+                        else feedback("Background audio is unavailable for this video")
+                    })
+                })
             }
         }
     }
