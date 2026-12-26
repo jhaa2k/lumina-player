@@ -17,23 +17,28 @@ val Poppins = FontFamily(
 )
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFFC7F4A8), onPrimary = Color(0xFF142018),
-    primaryContainer = Color(0xFF273C2C), onPrimaryContainer = Color(0xFFD9F8C6),
-    background = Color(0xFF121212), onBackground = Color.White,
-    surface = Color(0xFF191919), onSurface = Color.White,
-    surfaceVariant = Color(0xFF262626), onSurfaceVariant = Color(0xFFB0B3B8),
-    surfaceContainer = Color(0xFF202020), surfaceContainerLow = Color(0xFF191919),
-    surfaceContainerHigh = Color(0xFF262626), surfaceContainerHighest = Color(0xFF303030),
-    surfaceContainerLowest = Color(0xFF121212),
-    outline = Color(0xFF85888C), outlineVariant = Color(0xFF36383B),
+    primary = Color(0xFF8FE3FF), onPrimary = Color(0xFF09202D),
+    secondary = Color(0xFFB7A2FF), onSecondary = Color(0xFF23194B),
+    primaryContainer = Color(0xFF1D3547), onPrimaryContainer = Color(0xFFC4F0FF),
+    secondaryContainer = Color(0xFF312943), onSecondaryContainer = Color(0xFFE4D9FF),
+    background = Color(0xFF0B0D18), onBackground = Color(0xFFF3F5FC),
+    surface = Color(0xFF121525), onSurface = Color(0xFFF3F5FC),
+    surfaceVariant = Color(0xFF202539), onSurfaceVariant = Color(0xFFADB6D0),
+    surfaceContainer = Color(0xFF171B2D), surfaceContainerLow = Color(0xFF121525),
+    surfaceContainerHigh = Color(0xFF202539), surfaceContainerHighest = Color(0xFF282E45),
+    surfaceContainerLowest = Color(0xFF0B0D18),
+    outline = Color(0xFF929CB7), outlineVariant = Color(0xFF343B50),
 )
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF275940), onPrimary = Color.White,
-    primaryContainer = Color(0xFFD8EBD9), onPrimaryContainer = Color(0xFF173522),
-    background = Color(0xFFF5F6F2), onBackground = Color(0xFF17231C),
-    surface = Color(0xFFFFFFFF), onSurface = Color(0xFF18251C),
-    surfaceVariant = Color(0xFFE4EBE3), onSurfaceVariant = Color(0xFF45554A),
-    outline = Color(0xFF66776B), outlineVariant = Color(0xFFD5E0D6),
+    primary = Color(0xFF2942C7), onPrimary = Color.White,
+    secondary = Color(0xFF6A45C9), onSecondary = Color.White,
+    primaryContainer = Color(0xFFE3E8FF), onPrimaryContainer = Color(0xFF182887),
+    secondaryContainer = Color(0xFFEDE5FF), onSecondaryContainer = Color(0xFF392276),
+    background = Color(0xFFF3F5FC), onBackground = Color(0xFF171D35),
+    surface = Color.White, onSurface = Color(0xFF171D35),
+    surfaceVariant = Color(0xFFE5E9F5), onSurfaceVariant = Color(0xFF515D7A),
+    surfaceContainer = Color(0xFFEDF0FA), surfaceContainerLow = Color(0xFFF5F7FD),
+    outline = Color(0xFF64708C), outlineVariant = Color(0xFFD7DEEC),
 )
 
 internal fun luminaAccent(index: Int, dark: Boolean): Color = when (index) {

@@ -33,6 +33,16 @@ The player screenshots use a local test clip. Captured on the signed v0.6.2 buil
 
 Open **Actions → Android APK → Run workflow** and pick `main`. Pushes to `main` and pull requests also run the build. When it passes, open the run and download the **lumina-player-apk** artifact, then extract `lumina-player-debug.apk`. The APK is debug-signed for testing; it is not an update for a release-signed install.
 
+## Version 0.7.0 upgrades
+
+- Aurora cyan/indigo and violet appearance, Poppins, responsive 2–4 column grid.
+- Live MediaStore change detection, recent-file badges and watched progress.
+- Multi-select, shuffle, share, rename and delete using Android confirmation (API 30+).
+- Copy to a chosen local folder; move deletes originals only after digest-verified copies and a separate Android confirmation.
+- Local seek thumbnails, panning zoomed video, body gestures with controls visible, and imported TTF/OTF subtitle fonts.
+
+[Upgrade scope and test checklist](docs/0.7.0-upgrade.md).
+
 ## Offline library
 
 Lumina opens on **Folders**. Switch to **Videos** for a flat list, or open a folder

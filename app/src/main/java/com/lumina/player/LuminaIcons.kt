@@ -21,7 +21,7 @@ internal enum class Mark {
     Play, Pause, File, Folder, Link, Settings, Search, Back, Expand, Collapse,
     Sound, Mute, Lock, Unlock, More, MoreVertical, Rotate, Grid, List, ChevronRight, ChevronDown,
     SkipBack, SkipForward, SeekBack, SeekForward, Captions, Brightness, Equalizer,
-    Queue, Download, Check, Close, Plus, Heart, Clock, PictureInPicture, Sort, Reset, Camera, Scissors, Info, Gesture, Headphones
+    Queue, Download, Check, Close, Plus, Heart, Clock, PictureInPicture, Sort, Reset, Camera, Scissors, Info, Gesture, Headphones, Shuffle, Edit, Trash
 }
 
 /** Vector strokes in a 24-unit square; decorative because actionable icons have a labeled target. */
@@ -60,6 +60,9 @@ internal fun LuminaMark(mark: Mark, tint: Color, modifier: Modifier = Modifier.s
             path(4,9, 8,9, 13,5, 13,19, 8,15, 4,15, closed = true)
         }
         when (mark) {
+            Mark.Shuffle -> { path(4,7, 8,7, 16,17, 20,17); path(17,14, 20,17, 17,20); path(4,17, 8,17, 11,13); path(13,11, 16,7, 20,7); path(17,4, 20,7, 17,10) }
+            Mark.Edit -> { path(5,16, 15,6, 19,10, 9,20, 4,21, 5,16, closed = true); path(13,8,17,12) }
+            Mark.Trash -> { path(4,6,20,6); path(9,6,9,3,15,3,15,6); path(6,6,7,21,17,21,18,6); path(10,10,10,17); path(14,10,14,17) }
             Mark.Play -> path(8,5, 19,12, 8,19, closed = true)
             Mark.Pause -> { path(9,5, 9,19); path(15,5, 15,19) }
             Mark.File -> { path(6,3, 14,3, 19,8, 19,21, 6,21, closed = true); path(14,3, 14,8, 19,8) }

@@ -147,10 +147,21 @@ assert rgb == expected, f"{shot}: expected {expected}, got {rgb}"
 print(f"{shot} uses #{rgb}")
 PY
 }
-check_library_theme Dark 121212
-check_library_theme Light f5f6f2
+check_library_theme Dark 0b0d18
+check_library_theme Light f3f5fc
 tap_label 'Lumina-QA'
 find_label 'library-portrait.mp4'
+tap_label 'Select videos'
+find_label '0 selected'
+tap_label 'Select all'
+find_label '2 selected'
+tap_label 'Exit selection'
+tap_label 'Details for library-portrait.mp4'
+find_label 'Rename video'
+tap_label 'Rename video'
+find_label 'Rename video'
+tap_label 'Cancel'
+echo 'Verified: multi-selection and rename dialog available for local videos'
 adb exec-out screencap -p > dist/screenshots/06-folder-library.png
 tap_label 'Filters'
 tap_label 'Portrait'

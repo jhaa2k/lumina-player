@@ -71,10 +71,10 @@ internal fun LuminaSettingsScreen(
                             val motionModes = listOf("Smooth", "Fast", "Off")
                             LuminaChoices("UI transitions", motionModes, motionModes.indexOf(prefs.getString("ui_motion", "Smooth")).coerceAtLeast(0)) { string("ui_motion", motionModes[it]) }
                             Text("Fast reduces animation time; Off disables Lumina custom transitions.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                            val accents = listOf("Meadow", "Violet", "Ocean", "Amber", "Custom")
+                            val accents = listOf("Aurora", "Violet", "Ocean", "Amber", "Custom")
                             val selected = prefs.getInt("appearance_accent", 0)
                             LuminaChoices("Accent", accents, if (selected < 0) 4 else selected) {
-                                number("appearance_accent", if (it == 4) prefs.getInt("appearance_custom", 0xFFC7F4A8.toInt()) else it)
+                                number("appearance_accent", if (it == 4) prefs.getInt("appearance_custom", 0xFF8FE3FF.toInt()) else it)
                             }
                             if (selected < 0) LuminaColorEditor(selected) { value ->
                                 prefs.edit().putInt("appearance_custom", value).putInt("appearance_accent", value).apply(); refresh()
@@ -99,6 +99,7 @@ internal fun LuminaSettingsScreen(
                             LuminaChoices("Default playback speed", listOf("0.5×", "0.75×", "1×", "1.25×", "1.5×", "2×"),
                                 speeds.indexOf(prefs.getInt("player_speed", 100)).takeIf { it >= 0 } ?: 2) { number("player_speed", speeds[it]) }
                             LuminaToggle("Preserve pitch", prefs.getBoolean("pro_pitch_lock", true)) { flag("pro_pitch_lock", it) }
+                            LuminaToggle("Seek-bar frame previews", prefs.getBoolean("player_seek_previews", true)) { flag("player_seek_previews", it) }
                             LuminaToggle("Auto-play next", prefs.getBoolean("pro_autonext", true)) { flag("pro_autonext", it) }
                             LuminaToggle("Keep screen awake while paused", prefs.getBoolean("pro_keep_awake_paused", false)) { flag("pro_keep_awake_paused", it) }
                             LuminaToggle("Remember each video's angle", prefs.getBoolean("pro_remember_angle", true)) { flag("pro_remember_angle", it) }

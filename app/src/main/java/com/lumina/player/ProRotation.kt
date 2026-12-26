@@ -88,6 +88,12 @@ internal fun transformProVideo(view: PlayerView, size: VideoSize, angle: Int, mo
         else -> min(scaleX, scaleY)
     }
     val magnify = zoom.coerceIn(1f, 4f)
+    val scaledWidth = videoW * (if (mode == ProFrameMode.Stretch) scaleX else scale) * magnify
+    val scaledHeight = videoH * (if (mode == ProFrameMode.Stretch) scaleY else scale) * magnify
+    val maxPanX = ((scaledWidth - w) / 2f).coerceAtLeast(0f)
+    val maxPanY = ((scaledHeight - h) / 2f).coerceAtLeast(0f)
+    val panX = ((w / 2f - w * focusX) * (magnify - 1f)).coerceIn(-maxPanX, maxPanX)
+    val panY = ((h / 2f - h * focusY) * (magnify - 1f)).coerceIn(-maxPanY, maxPanY)
     val matrix = Matrix().apply {
         setScale(rawW / w, rawH / h)
         postTranslate(-rawW / 2f, -rawH / 2f)
@@ -96,8 +102,7 @@ internal fun transformProVideo(view: PlayerView, size: VideoSize, angle: Int, mo
             (if (mode == ProFrameMode.Stretch) scaleX else scale) * magnify,
             (if (mode == ProFrameMode.Stretch) scaleY else scale) * magnify,
         )
-        postTranslate(w / 2f + (w / 2f - w * focusX) * (magnify - 1f),
-                      h / 2f + (h / 2f - h * focusY) * (magnify - 1f))
+        postTranslate(w / 2f + panX, h / 2f + panY)
     }
     texture.setTransform(matrix)
     if (angle != 0 && texture.tag != angle &&

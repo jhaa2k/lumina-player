@@ -49,6 +49,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +70,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -81,7 +83,7 @@ import kotlin.math.roundToInt
 private const val PRO_SUBTITLE_MAX_BYTES = 4 * 1024 * 1024
 private const val PRO_SUBTITLE_MAX_OFFSET = 60_000
 private val proSubtitleEncodings = listOf("Auto", "UTF-8", "UTF-16LE", "UTF-16BE", "windows-1252", "ISO-8859-1", "Shift_JIS", "GB18030")
-private val proSubtitleFonts = listOf("System", "Serif", "Mono", "Condensed", "Rounded")
+private val proSubtitleFonts = listOf("System", "Serif", "Mono", "Condensed", "Rounded", "Custom")
 private val proSubtitleColors = listOf("White", "Yellow", "Mint", "Cyan", "Custom")
 private val proSubtitleAnchors = listOf("Bottom", "Top", "Custom")
 
@@ -102,8 +104,8 @@ internal data class ProSubtitleStyle(
     val customEdge: Int = NativeColor.BLACK,
     val align: String = "Center", val textOpacity: Int = 100,
 ) {
-    fun captionStyle(): CaptionStyleCompat {
-        val typeface = when (font) { "Serif" -> Typeface.SERIF; "Mono" -> Typeface.MONOSPACE; "Condensed" -> Typeface.create("sans-serif-condensed", 0); "Rounded" -> Typeface.create("sans-serif", 0); else -> Typeface.DEFAULT }
+    fun captionStyle(customTypeface: Typeface? = null): CaptionStyleCompat {
+        val typeface = when (font) { "Serif" -> Typeface.SERIF; "Mono" -> Typeface.MONOSPACE; "Condensed" -> Typeface.create("sans-serif-condensed", 0); "Rounded" -> Typeface.create("sans-serif", 0); "Custom" -> customTypeface ?: Typeface.DEFAULT; else -> Typeface.DEFAULT }
         val weight = (if (bold) Typeface.BOLD else 0) or (if (italic) Typeface.ITALIC else 0)
         val ink = when (color) {
             "Yellow" -> 0xFFFFEB93.toInt()
@@ -279,6 +281,7 @@ fun ProSubtitleControls(
     }
     val matched by remember(player) { derivedStateOf { track?.at(position - delayMs).orEmpty() } }
     val fontScale = LocalDensity.current.fontScale
+    val customTypeface = rememberLuminaSubtitleTypeface(style.font)
     var embeddedCues by remember(player) { mutableStateOf(player.currentCues.cues) }
     DisposableEffect(player) {
         val listener = object : Player.Listener { override fun onCues(cueGroup: CueGroup) { embeddedCues = cueGroup.cues } }
@@ -295,7 +298,7 @@ fun ProSubtitleControls(
     SideEffect {
         embeddedView?.let {
             it.setApplyEmbeddedStyles(false)
-            it.setStyle(style.captionStyle())
+            it.setStyle(style.captionStyle(customTypeface))
             it.setFractionalTextSize((.047f * fontScale * style.scale / 100f).coerceIn(.016f, .16f))
             it.setBottomPaddingFraction(if (controlsAreVisible) .20f else .08f)
         }
@@ -313,7 +316,7 @@ fun ProSubtitleControls(
         AndroidView(
             factory = { SubtitleView(it).apply { isClickable = false; isFocusable = false } },
             update = {
-                it.setStyle(style.captionStyle())
+                it.setStyle(style.captionStyle(customTypeface))
                 it.setFractionalTextSize((.047f * fontScale * style.scale / 100f).coerceIn(.016f, .16f))
                 it.setCues(cue)
             },
@@ -441,13 +444,32 @@ internal fun writeLuminaSubtitleStyle(prefs: android.content.SharedPreferences, 
 
 @Composable
 internal fun LuminaSubtitleAppearance(style: ProSubtitleStyle, onStyle: (ProSubtitleStyle) -> Unit) {
+                val context = LocalContext.current
+                val scope = rememberCoroutineScope()
+                val customTypeface = rememberLuminaSubtitleTypeface(style.font)
+                var fontMessage by remember { mutableStateOf<String?>(null) }
+                var importingFont by remember { mutableStateOf(false) }
+                val fontPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                    if (uri != null) scope.launch {
+                        importingFont = true
+                        try {
+                            val name = importLuminaSubtitleFont(context, uri)
+                            fontMessage = "Imported: $name"
+                            onStyle(style.copy(font = "Custom"))
+                        } catch (e: Exception) { fontMessage = e.message ?: "Unable to open font" }
+                        finally { importingFont = false }
+                    }
+                }
                 Text("Appearance", style = MaterialTheme.typography.titleSmall)
                 AndroidView(factory = { SubtitleView(it) }, update = { preview ->
-                    preview.setStyle(style.captionStyle())
+                    preview.setStyle(style.captionStyle(customTypeface))
                     preview.setFractionalTextSize((.15f * style.scale / 100f).coerceIn(.075f, .30f))
                     preview.setCues(listOf(Cue.Builder().setText("Lumina • Subtitle preview").setTextAlignment(when (style.align) { "Left" -> Layout.Alignment.ALIGN_NORMAL; "Right" -> Layout.Alignment.ALIGN_OPPOSITE; else -> Layout.Alignment.ALIGN_CENTER }).setSize(.90f).build()))
                 }, modifier = Modifier.fillMaxWidth().height(100.dp).background(Color(0xFF29352E)))
                 ProSubtitleOptions("Font", style.font, proSubtitleFonts) { onStyle(style.copy(font = it)) }
+                TextButton(enabled = !importingFont, onClick = { fontPicker.launch(arrayOf("font/*", "application/x-font-ttf", "application/x-font-opentype", "application/octet-stream")) }) { Text(if (importingFont) "Importing font…" else "Import custom TTF / OTF font") }
+                fontMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                if (style.font == "Custom" && customTypeface == null) Text("Choose a local font file to use Custom.", style = MaterialTheme.typography.bodySmall)
                 ProSubtitleOptions("Text color", style.color, proSubtitleColors) { onStyle(style.copy(color = it)) }
                 if (style.color == "Custom") LuminaColorEditor(style.customInk) { onStyle(style.copy(customInk = it)) }
                 var colorTarget by remember { mutableStateOf("") }

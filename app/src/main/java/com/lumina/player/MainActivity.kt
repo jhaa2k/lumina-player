@@ -22,6 +22,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -284,7 +285,7 @@ private fun App(external: Uri?, backgroundAudio: ProBackgroundAudio, appLock: Pr
                 },
             )
         } else stateHolder.SaveableStateProvider("library") {
-            Library(mode, if (privateSession) null else recent, backgroundAudio, appLock, {
+            Library(mode, if (privateSession) null else recent, library, backgroundAudio, appLock, {
                 mode = it
                 prefs.edit().putInt("theme", it).apply()
             }, onCollections = { showCollections = true }, incognito = privateSession,
@@ -356,7 +357,7 @@ private enum class VideoOrder(val label: String) {
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgroundAudio, appLock: ProAppLockControls, setMode: (Int) -> Unit,
+private fun Library(mode: Int, recent: RecentVideo?, library: ProLibraryStore, backgroundAudio: ProBackgroundAudio, appLock: ProAppLockControls, setMode: (Int) -> Unit,
                     onCollections: () -> Unit, incognito: Boolean, onIncognito: () -> Unit, onAppearance: () -> Unit,
                     onPlayQueue: (List<Video>, Int) -> Unit, play: (Uri, String, Long) -> Unit) {
     val ctx = LocalContext.current
@@ -389,6 +390,17 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
     var tab by rememberSaveable { mutableIntStateOf(preferences.getInt("library_home_tab", 0).coerceIn(0, 1)) }
     var folder by rememberSaveable { mutableStateOf<String?>(null) }
     var grid by rememberSaveable { mutableStateOf(preferences.getBoolean("library_grid", false)) }
+    var gridColumns by rememberSaveable { mutableIntStateOf(preferences.getInt("library_grid_columns", 2).coerceIn(2, 4)) }
+    var selecting by rememberSaveable { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(emptySet<String>()) }
+    var watchProgress by remember { mutableStateOf(emptyMap<String, Float>()) }
+    var renameVideo by remember { mutableStateOf<Video?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    var renameRequest by remember { mutableStateOf<Pair<Video, String>?>(null) }
+    var deleteRequest by remember { mutableStateOf<List<Video>>(emptyList()) }
+    var copyRequest by remember { mutableStateOf<Pair<List<Video>, Boolean>?>(null) }
+    var transferBusy by remember { mutableStateOf(false) }
+    var moveReady by remember { mutableStateOf<List<Video>>(emptyList()) }
     var orderName by rememberSaveable { mutableStateOf(savedSort().name) }
     var descending by rememberSaveable { mutableStateOf(preferences.getBoolean("library_sort_desc", defaultReverse(savedSort()))) }
     var folderOrder by remember { mutableIntStateOf(preferences.getInt("library_folder_sort", 0).coerceIn(0, 4)) }
@@ -419,6 +431,87 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
     val scope = rememberCoroutineScope()
 
     fun toggle(key: String, value: Boolean) { preferences.edit().putBoolean(key, value).apply() }
+    fun clearSelection() { selecting = false; selected = emptySet() }
+    fun selectVideo(video: Video) {
+        val id = video.uri.toString()
+        selected = if (id in selected) selected - id else if (selected.size < 200) selected + id else selected
+    }
+    fun notify(text: String) { scope.launch { feedback.showSnackbar(text) } }
+    fun shareVideos(items: List<Video>) {
+        if (items.isEmpty()) return
+        val send = android.content.Intent(if (items.size > 1) android.content.Intent.ACTION_SEND_MULTIPLE else android.content.Intent.ACTION_SEND).apply {
+            type = "video/*"
+            if (items.size == 1) putExtra(android.content.Intent.EXTRA_STREAM, items.first().uri)
+            else putParcelableArrayListExtra(android.content.Intent.EXTRA_STREAM, ArrayList(items.map { it.uri }))
+            clipData = android.content.ClipData.newRawUri(items.first().name, items.first().uri).apply {
+                items.drop(1).forEach { addItem(android.content.ClipData.Item(it.uri)) }
+            }
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runCatching { ctx.startActivity(android.content.Intent.createChooser(send, "Share videos")) }
+            .onFailure { notify("These videos couldn’t be shared.") }
+    }
+    val changeFile = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { response ->
+        val pending = renameRequest
+        renameRequest = null
+        if (pending != null && response.resultCode == android.app.Activity.RESULT_OK) {
+            scope.launch {
+                val changed = withContext(Dispatchers.IO) {
+                    runCatching { ctx.contentResolver.update(pending.first.uri,
+                        android.content.ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, pending.second) },
+                        null, null) > 0 }.getOrDefault(false)
+                }
+                if (changed) { refresh++; notify("Video renamed") } else notify("Couldn’t rename this video.")
+            }
+        }
+    }
+    val removeFiles = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { response ->
+        val pending = deleteRequest
+        deleteRequest = emptyList()
+        if (pending.isNotEmpty() && response.resultCode == android.app.Activity.RESULT_OK) {
+            clearSelection(); refresh++
+            notify("Android completed the delete request")
+        } else if (pending.isNotEmpty()) notify("Original videos kept")
+    }
+    fun requestDelete(items: List<Video>) {
+        if (items.isEmpty() || Build.VERSION.SDK_INT < 30 || deleteRequest.isNotEmpty()) return
+        runCatching {
+            val intent = MediaStore.createDeleteRequest(ctx.contentResolver, items.map { it.uri })
+            deleteRequest = items
+            removeFiles.launch(androidx.activity.result.IntentSenderRequest.Builder(intent.intentSender).build())
+        }.onFailure { deleteRequest = emptyList(); notify("Android couldn’t request deletion for these files.") }
+    }
+    val folderPicker = remember { object : ActivityResultContracts.OpenDocumentTree() {
+        override fun createIntent(context: Context, input: Uri?): android.content.Intent =
+            super.createIntent(context, input).putExtra(android.content.Intent.EXTRA_LOCAL_ONLY, true)
+    } }
+    val copyDestination = rememberLauncherForActivityResult(folderPicker) { uri ->
+        val request = copyRequest
+        copyRequest = null
+        if (request != null && uri != null) {
+            scope.launch {
+                transferBusy = true
+                try {
+                    val result = luminaCopyVideos(ctx, uri, request.first)
+                    if (request.second && result.failed == 0 && result.completed.isNotEmpty()) moveReady = result.completed
+                    else notify(if (result.failed == 0) "Copied ${result.completed.size} video(s)"
+                        else "Copied ${result.completed.size}; ${result.failed} failed. Originals kept.")
+                    refresh++
+                } catch (_: Exception) { notify("The destination couldn’t be opened. Originals kept.") }
+                finally { transferBusy = false }
+            }
+        }
+    }
+    fun transfer(items: List<Video>, move: Boolean) {
+        if (items.isEmpty() || transferBusy || copyRequest != null) return
+        copyRequest = items to move
+        runCatching { copyDestination.launch(null) }.onFailure { copyRequest = null; notify("Folder picker unavailable") }
+    }
+    LaunchedEffect(library, incognito, recent) {
+        watchProgress = if (incognito) emptyMap() else withContext(Dispatchers.IO) {
+            runCatching { library.snapshot().history.mapNotNull { m -> m.uri?.toString()?.let { it to luminaWatchFraction(m.positionMs, m.durationMs) } }.toMap() }.getOrDefault(emptyMap())
+        }
+    }
     fun setFacet(facet: LibraryFacet, index: Int) {
         filters = filters + (facet to index)
         preferences.edit().putInt("library_facet_${facet.name}", index).apply()
@@ -428,7 +521,7 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
         preferences.edit().apply { LibraryFacet.entries.forEach { remove("library_facet_${it.name}") } }.apply()
     }
     fun pickTab(value: Int) {
-        tab = value; folder = null
+        clearSelection(); tab = value; folder = null
         preferences.edit().putInt("library_home_tab", value).apply()
     }
     fun togglePin(id: String) {
@@ -452,8 +545,8 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
         descending = defaultReverse(sort)
         preferences.edit().putString("library_sort", sort.name).putBoolean("library_sort_desc", descending).apply()
     }
-    BackHandler(!showTheme && (folder != null || searching)) {
-        if (searching) { searching = false; query = "" } else folder = null
+    BackHandler(!showTheme && (selecting || folder != null || searching)) {
+        if (selecting) clearSelection() else if (searching) { searching = false; query = "" } else folder = null
     }
     LaunchedEffect(ctx) { hasSavedVideos = withContext(Dispatchers.IO) { proHasLegacyOfflineVideos(ctx) } }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -470,14 +563,26 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 val current = videoAccess(ctx)
-                if (current != access || current == VideoAccess.Selected) {
-                    access = current
-                    refresh++
-                }
+                access = current
+                if (current != VideoAccess.None) refresh++
             }
         }
         lifecycle?.addObserver(observer)
         onDispose { lifecycle?.removeObserver(observer) }
+    }
+    DisposableEffect(ctx, granted) {
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        val rescan = Runnable { refresh++ }
+        val observer = object : android.database.ContentObserver(handler) {
+            override fun onChange(selfChange: Boolean) {
+                handler.removeCallbacks(rescan)
+                handler.postDelayed(rescan, 350L)
+            }
+        }
+        if (granted) runCatching {
+            ctx.contentResolver.registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, observer)
+        }
+        onDispose { handler.removeCallbacks(rescan); runCatching { ctx.contentResolver.unregisterContentObserver(observer) } }
     }
     val localVideoPicker = remember { object : ActivityResultContracts.OpenDocument() {
         override fun createIntent(context: Context, input: Array<String>): android.content.Intent =
@@ -492,7 +597,7 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
     val openFile: () -> Unit = { browse.launch(arrayOf("video/*")) }
     LaunchedEffect(granted, refresh) {
         if (!granted) { videos = emptyList(); ready = false; return@LaunchedEffect }
-        ready = false
+        if (videos.isEmpty()) ready = false
         scanFailed = false
         val result = withContext(Dispatchers.IO) {
             try { loadVideos(ctx) }
@@ -536,6 +641,8 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
         units.sortedWith(compareByDescending<Pair<String, List<Video>>> { it.first in pinned }.then(byFolder).then(byName).thenBy { it.first })
     }
     val files = remember(results, folder, searching) { if (folder == null || searching) results else results.filter { it.folderKey == folder } }
+    val selectedFiles = remember(files, selected) { files.filter { it.uri.toString() in selected } }
+    LaunchedEffect(files) { selected = selected.intersect(files.map { it.uri.toString() }.toSet()) }
     val folderTitle = remember(videos, folder) { videos.firstOrNull { it.folderKey == folder }?.folder }
     val activeFilters = filters.count { (key, index) -> key != LibraryFacet.Search && index > 0 }
     val folderPage = tab == 0 && folder == null && !searching
@@ -572,14 +679,17 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
                     Text(if (folder != null) "Device folder" else if (incognito) "Offline · Incognito" else "Offline Video Library",
                         maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                 }
-                ActionMark(if (searching) Mark.Close else Mark.Search, if (searching) "Close search" else "Search library", colors.onSurface) {
+                if (selecting) {
+                    Text("${selectedFiles.size} selected", style = MaterialTheme.typography.labelMedium, color = colors.primary)
+                    ActionMark(Mark.Close, "Exit selection", colors.onSurface, ::clearSelection)
+                } else ActionMark(if (searching) Mark.Close else Mark.Search, if (searching) "Close search" else "Search library", colors.onSurface) {
                     searching = !searching
                     if (!searching) query = ""
                 }
-                ActionMark(if (grid) Mark.List else Mark.Grid, if (grid) "Switch to list" else "Switch to grid", colors.onSurface) {
+                if (!selecting) ActionMark(if (grid) Mark.List else Mark.Grid, if (grid) "Switch to list" else "Switch to grid", colors.onSurface) {
                     grid = !grid; toggle("library_grid", grid)
                 }
-                ActionMark(Mark.Settings, "Library settings", colors.onSurface) { showTheme = true }
+                if (!selecting) ActionMark(Mark.Settings, "Library settings", colors.onSurface) { showTheme = true }
             }
             if (searching) OutlinedTextField(value = query, onValueChange = { query = it.take(120) }, singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -601,14 +711,26 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
                     }) { Text("Clear recent searches") }
                 }
             }
-            LibraryNavigation(
+            if (selecting) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { selected = files.take(200).map { it.uri.toString() }.toSet() }) { Text("Select all") }
+                    TextButton(enabled = selectedFiles.isNotEmpty(), onClick = { onPlayQueue(selectedFiles, 0); clearSelection() }) { Text("Play") }
+                    TextButton(enabled = selectedFiles.isNotEmpty(), onClick = { shareVideos(selectedFiles) }) { Text("Share") }
+                    TextButton(enabled = selectedFiles.isNotEmpty() && !transferBusy, onClick = { transfer(selectedFiles, false) }) { Text("Copy") }
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        TextButton(enabled = selectedFiles.isNotEmpty() && !transferBusy, onClick = { transfer(selectedFiles, true) }) { Text("Move") }
+                        TextButton(enabled = selectedFiles.isNotEmpty() && !transferBusy, onClick = { requestDelete(selectedFiles) }) { Text("Delete", color = colors.error) }
+                    }
+                }
+            } else LibraryNavigation(
                 showTabs = folder == null && !searching, selected = tab, onTab = ::pickTab,
                 showFilters = granted && videos.isNotEmpty(), activeFilters = activeFilters, hidden = showHidden,
                 onSort = { sheet = "sort" }, onFilters = { sheet = "filter" }, onActions = { sheet = "actions" },
             )
             key(tab, folder) {
                 LazyVerticalGrid(
-                    columns = if (grid) GridCells.Adaptive(145.dp) else GridCells.Fixed(1),
+                    columns = GridCells.Fixed(if (grid) gridColumns else 1),
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(if (folderPage && !grid) 0.dp else if (compact) 6.dp else 10.dp),
@@ -639,7 +761,11 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
                                 val count = if (folderPage) groups.size else files.size
                                 Text(if (folderPage) if (count == 1) "1 folder" else "$count folders" else if (count == 1) "1 video" else "$count videos",
                                     color = colors.onBackground, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f).semantics { heading() })
-                                if (folder != null && files.isNotEmpty()) ActionMark(Mark.Play, "Play folder", colors.primary) { onPlayQueue(files, 0) }
+                                if (!folderPage && files.isNotEmpty() && !selecting) {
+                                    ActionMark(Mark.Check, "Select videos", colors.onSurface) { selecting = true; selected = emptySet() }
+                                    ActionMark(Mark.Shuffle, "Shuffle videos", colors.primary) { onPlayQueue(files.shuffled(), 0) }
+                                }
+                                if (folder != null && files.isNotEmpty() && !selecting) ActionMark(Mark.Play, "Play folder", colors.primary) { onPlayQueue(files, 0) }
                             }
                         }
                         if (files.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
@@ -648,13 +774,18 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
                         if (folderPage) items(groups, key = { "folder:${it.first}" }) { (id, group) ->
                             val first = group.first()
                             LibraryFolderCard(first, group.size, grid, compact, id in pinned, id in hidden,
-                                onOpen = { folder = id }, onPin = { togglePin(id) }, onHide = { toggleHidden(id) },
+                                onOpen = { clearSelection(); folder = id }, onPin = { togglePin(id) }, onHide = { toggleHidden(id) },
                                 onPlay = { onPlayQueue(group, 0) })
                         }
                         else items(files, key = { it.uri.toString() }) { video ->
                             LibraryVideoCard(video, grid, compact, thumbnails, showFolderLabels && folder == null,
-                                showSizes, showDuration, showQuality, durationBadges, onDetails = { inspected = video },
-                                onOpen = { openVideo(video, if (folder != null && queueFromFolder) files.indexOf(video) else 0) })
+                                showSizes, showDuration, showQuality, durationBadges,
+                                watched = watchProgress[video.uri.toString()] ?: 0f,
+                                isNew = luminaIsNew(video.added, lookupTime),
+                                selecting = selecting, selected = video.uri.toString() in selected,
+                                onDetails = { if (selecting) selectVideo(video) else inspected = video },
+                                onOpen = { if (selecting) selectVideo(video) else openVideo(video, if (folder != null && queueFromFolder) files.indexOf(video) else 0) },
+                                onSelect = { if (!selecting) { selecting = true; selected = emptySet() }; selectVideo(video) })
                         }
                     }
                 }
@@ -683,6 +814,10 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
             }
             "display" -> {
                 LibraryPicks("Layout", listOf("List", "Grid"), if (grid) 1 else 0) { grid = it == 1; toggle("library_grid", grid) }
+                LibraryPicks("Grid columns", listOf("2", "3", "4"), gridColumns - 2) {
+                    gridColumns = it + 2
+                    preferences.edit().putInt("library_grid_columns", gridColumns).apply()
+                }
                 LibrarySwitch("Compact cards", compact) { compact = it; toggle("library_compact", it) }
                 LibrarySwitch("File thumbnails", thumbnails) { thumbnails = it; toggle("library_thumbnails", it) }
                 LibrarySwitch("File sizes", showSizes) { showSizes = it; toggle("library_sizes", it) }
@@ -699,6 +834,10 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
                 LibraryAction("Favorites, history & playlists", Mark.Queue) { sheet = null; onCollections() }
                 if (hasSavedVideos) LibraryAction("Saved offline videos", Mark.Download) { sheet = null; showSavedVideos = true }
                 LibraryAction("Library display", Mark.Grid) { sheet = "display" }
+                if (!folderPage && files.isNotEmpty()) {
+                    LibraryAction("Select videos", Mark.Check) { sheet = null; selecting = true; selected = emptySet() }
+                    LibraryAction("Shuffle videos", Mark.Shuffle) { sheet = null; onPlayQueue(files.shuffled(), 0) }
+                }
                 if (granted) LibraryAction("Rescan device", Mark.Reset) { sheet = null; refresh++ }
             }
         }
@@ -711,6 +850,14 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
             val changed = if (video.modified > 0) android.text.format.DateFormat.getMediumDateFormat(ctx).format(java.util.Date(video.modified * 1000)) else null
             if (changed != null) Text("Modified $changed", color = colors.onSurfaceVariant)
             LibraryAction("Play video", Mark.Play) { inspected = null; openVideo(video, files.indexOf(video)) }
+            if (Build.VERSION.SDK_INT >= 30) {
+                LibraryAction("Rename video", Mark.Edit) {
+                    inspected = null; renameVideo = video; renameText = luminaVideoStem(video.name)
+                }
+                LibraryAction("Move video", Mark.Folder) { inspected = null; transfer(listOf(video), true) }
+                LibraryAction("Delete video", Mark.Trash) { inspected = null; requestDelete(listOf(video)) }
+            }
+            LibraryAction("Copy video", Mark.File) { inspected = null; transfer(listOf(video), false) }
             LibraryAction("Share file", Mark.Link) {
                 inspected = null
                 val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
@@ -725,6 +872,33 @@ private fun Library(mode: Int, recent: RecentVideo?, backgroundAudio: ProBackgro
             }
         }
     }
+    renameVideo?.let { video ->
+        val proposed = luminaRename(video.name, renameText)
+        AlertDialog(onDismissRequest = { renameVideo = null }, title = { Text("Rename video") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(renameText, { renameText = it.take(255) }, singleLine = true, label = { Text("File name") })
+                Text("File extension stays unchanged.", style = MaterialTheme.typography.bodySmall)
+            } },
+            confirmButton = { TextButton(enabled = proposed != null, onClick = {
+                renameVideo = null
+                val name = proposed ?: return@TextButton
+                if (Build.VERSION.SDK_INT >= 30) runCatching {
+                    val request = MediaStore.createWriteRequest(ctx.contentResolver, listOf(video.uri))
+                    renameRequest = video to name
+                    changeFile.launch(androidx.activity.result.IntentSenderRequest.Builder(request.intentSender).build())
+                }.onFailure { renameRequest = null; notify("Android couldn’t request write access.") }
+            }) { Text("Rename") } },
+            dismissButton = { TextButton(onClick = { renameVideo = null }) { Text("Cancel") } })
+    }
+    if (transferBusy) AlertDialog(onDismissRequest = {}, title = { Text("Copying videos") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text("Verifying each copy. Keep Lumina open; originals are safe.")
+        } }, confirmButton = {})
+    if (moveReady.isNotEmpty()) AlertDialog(onDismissRequest = { moveReady = emptyList() }, title = { Text("Copies verified") },
+        text = { Text("${moveReady.size} video(s) copied successfully. Remove the originals to finish moving them, or keep both copies.") },
+        confirmButton = { TextButton(onClick = { val items = moveReady; moveReady = emptyList(); requestDelete(items) }) { Text("Remove originals") } },
+        dismissButton = { TextButton(onClick = { moveReady = emptyList(); notify("Originals kept") }) { Text("Keep both") } })
     if (showScopedFolders) ProFoldersPanel(onOpen = { uri, name, from -> showScopedFolders = false; play(uri, name, from) },
         onDismiss = { showScopedFolders = false })
     if (showSavedVideos) ProSavedOfflineVideosDialog(onDismiss = { showSavedVideos = false },
@@ -939,7 +1113,10 @@ private fun LibraryFolderCard(video: Video, count: Int, grid: Boolean, compact: 
         Card(onClick = onOpen, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
             colors = CardDefaults.cardColors(containerColor = colors.surface, contentColor = colors.onSurface)) {
             Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { icon(); Spacer(Modifier.weight(1f)); overflow() }
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    if (maxWidth >= 108.dp) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { icon(); Spacer(Modifier.weight(1f)); overflow() }
+                    else Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) { icon(); overflow() }
+                }
                 header(Modifier.fillMaxWidth())
             }
         }
@@ -967,7 +1144,9 @@ private fun videoLibraryMetadata(v: Video, context: Context, size: Boolean, dura
 
 @Composable
 private fun LibraryVideoCard(v: Video, grid: Boolean, compact: Boolean, thumbnails: Boolean, folderLabel: Boolean,
-                             sizes: Boolean, duration: Boolean, quality: Boolean, badge: Boolean, onDetails: () -> Unit, onOpen: () -> Unit) {
+                             sizes: Boolean, duration: Boolean, quality: Boolean, badge: Boolean,
+                             watched: Float = 0f, isNew: Boolean = false, selecting: Boolean = false, selected: Boolean = false,
+                             onDetails: () -> Unit, onOpen: () -> Unit, onSelect: () -> Unit = {}) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
     val metadata = remember(v, context, sizes, duration, quality, badge, thumbnails) {
@@ -976,22 +1155,39 @@ private fun LibraryVideoCard(v: Video, grid: Boolean, compact: Boolean, thumbnai
     val label: @Composable (Modifier) -> Unit = { mod ->
         Column(mod, verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(v.name, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+            if (isNew && (!grid || !thumbnails)) Text("NEW", color = colors.primary, style = MaterialTheme.typography.labelSmall)
             if (metadata.isNotBlank()) Text(metadata, maxLines = 1, overflow = TextOverflow.Ellipsis, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
             if (folderLabel) Text(v.folder, maxLines = 1, overflow = TextOverflow.Ellipsis, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
         }
     }
-    val overflow: @Composable () -> Unit = { ActionMark(Mark.More, "Details for ${v.name}", colors.onSurfaceVariant, onDetails) }
-    Card(onClick = onOpen, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceVariant.copy(alpha = .40f))) {
-        if (grid && thumbnails) VideoArtwork(v, showDuration = badge)
-        Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (thumbnails && !grid) VideoArtwork(v, Modifier.width(if (compact) 66.dp else 88.dp).clip(RoundedCornerShape(9.dp)), showDuration = badge)
-            else if (!thumbnails && !grid) LuminaMark(Mark.File, colors.primary, Modifier.size(28.dp))
-            label(Modifier.weight(1f)); overflow()
+    val overflow: @Composable () -> Unit = {
+        if (selecting) Checkbox(checked = selected, onCheckedChange = { onDetails() }, modifier = Modifier.semantics { contentDescription = "Select ${v.name}" })
+        else ActionMark(Mark.More, "Details for ${v.name}", colors.onSurfaceVariant, onDetails)
+    }
+    Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+        color = if (selected) colors.primaryContainer else colors.surface,
+        border = if (selected) androidx.compose.foundation.BorderStroke(1.dp, colors.primary) else null) {
+        Column(Modifier.fillMaxWidth().then(Modifier.luminaVideoClick(onOpen, onSelect))) {
+            if (grid && thumbnails) VideoArtwork(v, showDuration = badge, watched = watched, isNew = isNew)
+            if (grid) {
+                Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                    label(Modifier.fillMaxWidth())
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { overflow() }
+                }
+            } else Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (thumbnails) VideoArtwork(v, Modifier.width(if (compact) 66.dp else 88.dp).clip(RoundedCornerShape(9.dp)), showDuration = badge, watched = watched)
+                else LuminaMark(Mark.File, colors.primary, Modifier.size(28.dp))
+                label(Modifier.weight(1f)); overflow()
+            }
+            if (!thumbnails && watched > 0f) LinearProgressIndicator(progress = { watched }, modifier = Modifier.fillMaxWidth().height(3.dp))
         }
     }
 }
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun Modifier.luminaVideoClick(open: () -> Unit, select: () -> Unit): Modifier =
+    combinedClickable(onClick = open, onLongClick = select, onLongClickLabel = "Select video")
 
 private fun displayVideoName(ctx: Context, uri: Uri): String = runCatching {
     ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
@@ -1023,7 +1219,8 @@ private fun LibraryMessage(title: String, detail: String, action: String, onActi
     }
 }
 @Composable
-private fun VideoArtwork(v: Video, modifier: Modifier = Modifier.fillMaxWidth(), showDuration: Boolean = true) {
+private fun VideoArtwork(v: Video, modifier: Modifier = Modifier.fillMaxWidth(), showDuration: Boolean = true,
+                         watched: Float = 0f, isNew: Boolean = false) {
     val ctx = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val bmp by produceState<Bitmap?>(null, v.uri, v.modified, v.size) {
@@ -1035,6 +1232,10 @@ private fun VideoArtwork(v: Video, modifier: Modifier = Modifier.fillMaxWidth(),
         else Box(Modifier.align(Alignment.Center).size(36.dp).clip(RoundedCornerShape(11.dp)).background(colors.primary), contentAlignment = Alignment.Center) {
             LuminaMark(Mark.Play, colors.onPrimary)
         }
+        if (isNew) Text("NEW", modifier = Modifier.align(Alignment.TopStart).padding(4.dp)
+            .clip(RoundedCornerShape(6.dp)).background(colors.primary).padding(horizontal = 4.dp, vertical = 2.dp),
+            color = colors.onPrimary, style = MaterialTheme.typography.labelSmall)
+        if (watched > 0f) LinearProgressIndicator(progress = { watched }, modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp))
         if (showDuration && v.durationMs > 0) Text(fmt(v.durationMs), modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(RoundedCornerShape(7.dp))
             .background(Color.Black.copy(alpha = .75f)).padding(horizontal = 6.dp, vertical = 3.dp), color = Color.White, style = MaterialTheme.typography.labelSmall)
     }
@@ -1107,7 +1308,14 @@ class GesturePlayerView @JvmOverloads constructor(
         when (event.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> {
                 downX = x; downY = y
-                eligible = !controllerVisible() && canGesture() && width > 0 && downX in 0f..width.toFloat() && downY > height * .14f && downY < height * .78f
+                val visible = controllerVisible()
+                val centerHalfWidth = 114f * resources.displayMetrics.density
+                val centerHalfHeight = 40f * resources.displayMetrics.density
+                val onTransport = kotlin.math.abs(downX - width / 2f) < centerHalfWidth &&
+                    kotlin.math.abs(downY - height / 2f) < centerHalfHeight
+                eligible = canGesture() && width > 0 && downX in 0f..width.toFloat() &&
+                    downY > height * (if (visible) .24f else .14f) && downY < height * (if (visible) .72f else .78f) &&
+                    (!visible || !onTransport)
                 playerDebug(context, "Video touch ${downX.toInt()},${downY.toInt()} in ${width}x${height}; gestures=$eligible")
                 trackingTaps = eligible && !controllerVisible()
                 dragging = false
@@ -1188,7 +1396,7 @@ class GesturePlayerView @JvmOverloads constructor(
     }
 }
 
-private enum class SwipeAxis { Seek, Brightness, Volume, Queue, Disabled }
+private enum class SwipeAxis { Seek, Brightness, Volume, Queue, Pan, Disabled }
 private data class PlaybackHud(val label: String, val value: Float? = null, val dial: LuminaDialSide? = null, val maximum: Float = 1f)
 
 private tailrec fun playerActivity(context: Context): ComponentActivity? = when (context) {
@@ -1375,6 +1583,7 @@ private fun PlayerScreen(
     val toolsOpen = showPlayerMenu || showEq || showRotate || showProPlayback || showProSubtitle ||
         showQueue || showPictureSound || showGestureSettings || showCustomize || showAudioTracks || showGoTo || showVideoInfo
     val popupActive = toolsOpen || popupHost.openCount > 0
+    val overlayBlocked by rememberUpdatedState(popupActive)
     val motionMs = luminaMotionMillis(LocalLuminaMotion.current)
     LaunchedEffect(controlsVisible, controlsPulse, activelyPlaying, scrubbing, controls, popupActive, pip) {
         if (controls.hideSeconds > 0 && controlsVisible && !popupActive && !scrubbing && !pip && (activelyPlaying || !controls.paused)) {
@@ -1512,8 +1721,10 @@ private fun PlayerScreen(
                     var axis: SwipeAxis? = null
                     var initialPosition = 0L
                     var initialLevel = 0f
+                    var initialZoomX = .5f
+                    var initialZoomY = .5f
                     var pendingSeek: Long? = null
-                    canGesture = { gestureSettings.master && !locked && !playbackFailed && (activity as? MainActivity)?.inPlayerPip != true }
+                    canGesture = { gestureSettings.master && !locked && !playbackFailed && !overlayBlocked && (activity as? MainActivity)?.inPlayerPip != true }
                     controllerVisible = { controlsVisible }
                     allowSingleTap = { gestureSettings.singleTap }
                     onReveal = { showOverlay() }
@@ -1554,6 +1765,7 @@ private fun PlayerScreen(
                             val horizontal = kotlin.math.abs(dx) > kotlin.math.abs(dy)
                             val dp = resources.displayMetrics.density
                             axis = when {
+                                videoZoom > 1.01f && downX in (width * .20f)..(width * .80f) -> SwipeAxis.Pan
                                 horizontal && gestureSettings.queueGesture && queue.isNotEmpty() &&
                                     downX in (24f * dp)..(64f * dp) && dx > 0 -> SwipeAxis.Queue
                                 horizontal -> if (gestureSettings.swipeSeek) SwipeAxis.Seek else SwipeAxis.Disabled
@@ -1562,9 +1774,15 @@ private fun PlayerScreen(
                             }
                             playerDebug(ctx, "Drag began: $axis")
                             initialPosition = player.currentPosition
+                            initialZoomX = zoomX
+                            initialZoomY = zoomY
                             initialLevel = if (axis == SwipeAxis.Brightness) brightness else playerVolume.snapshot().level
                         }
                         when (axis) {
+                            SwipeAxis.Pan -> {
+                                zoomX = luminaPanFocus(initialZoomX, dx, width, videoZoom)
+                                zoomY = luminaPanFocus(initialZoomY, dy, height, videoZoom)
+                            }
                             SwipeAxis.Brightness -> changeBrightness(initialLevel - dy / height.coerceAtLeast(1) * 1.65f * gestureSettings.brightnessSensitivity)
                             SwipeAxis.Volume -> changeVolume(initialLevel - dy / height.coerceAtLeast(1) * 1.65f * gestureSettings.volumeSensitivity)
                             SwipeAxis.Queue -> if (dx > resources.displayMetrics.density * 48f / gestureSettings.queueSensitivity) showQueue = true
@@ -1630,6 +1848,7 @@ private fun PlayerScreen(
                 tint = Color(controls.tint), radius = controls.radius, showSkip = controls.skip, remaining = remainingTime,
                 onToggleTime = { remainingTime = !remainingTime; controls = controls.copy(remaining = remainingTime); preferences.saveLuminaControls(controls) },
                 lineDp = controls.timeline, thumbDp = controls.thumb,
+                mediaUri = uri, seekPreviewEnabled = preferences.getBoolean("player_seek_previews", true),
             )
         }
         val overlay = hud

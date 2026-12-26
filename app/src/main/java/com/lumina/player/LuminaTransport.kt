@@ -1,6 +1,13 @@
 package com.lumina.player
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.clip
+import android.net.Uri
+import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -51,7 +58,7 @@ internal fun LuminaTransport(
     showTicks: Boolean,
     onInteraction: () -> Unit,
     modifier: Modifier = Modifier,
-    accent: Color = Color(0xFFC7F4A8),
+    accent: Color = Color(0xFF8FE3FF),
     highContrast: Boolean = false,
     showSkip: Boolean = true,
     compact: Boolean = false,
@@ -61,6 +68,7 @@ internal fun LuminaTransport(
     opacity: Float = .8f,
     tint: Color = Color(0xFF171B1D), radius: Int = 32,
     remaining: Boolean = false, onToggleTime: () -> Unit = {}, lineDp: Int = 2, thumbDp: Int = 4,
+    mediaUri: Uri? = null, seekPreviewEnabled: Boolean = true,
 ) {
     var playing by remember(player) { mutableStateOf(false) }
     var position by remember(player) { mutableLongStateOf(player.currentPosition.coerceAtLeast(0L)) }
@@ -68,6 +76,29 @@ internal fun LuminaTransport(
     var duration by remember(player) { mutableLongStateOf(player.duration.coerceAtLeast(0L)) }
     var seekable by remember(player) { mutableStateOf(false) }
     var dragFraction by remember(player) { mutableStateOf<Float?>(null) }
+    val context = LocalContext.current.applicationContext
+    var previewFrame by remember(player) { mutableStateOf<Bitmap?>(null) }
+    var previewAt by remember(player) { mutableLongStateOf(-1L) }
+    val dragging = dragFraction != null
+    LaunchedEffect(player, mediaUri, dragging, seekPreviewEnabled) {
+        previewFrame = null
+        previewAt = -1
+        val uri = mediaUri ?: return@LaunchedEffect
+        if (!dragging || !seekPreviewEnabled) return@LaunchedEffect
+        var requested = -1L
+        while (dragFraction != null) {
+            val target = ((duration * (dragFraction ?: 0f)).toLong().coerceIn(0L, (duration - 1).coerceAtLeast(0L)) / 500L) * 500L
+            if (target != requested) {
+                requested = target
+                val frame = luminaSeekFrame(context, uri, target)
+                if (dragFraction != null) {
+                    previewFrame = frame
+                    previewAt = target
+                }
+            }
+            delay(120L)
+        }
+    }
     val reportActivity by rememberUpdatedState(onInteraction)
     val reportScrub by rememberUpdatedState(onScrubbingChanged)
     fun sample() {
@@ -154,6 +185,19 @@ internal fun LuminaTransport(
             val progress = if (duration > 0) (position.toDouble() / duration).toFloat().coerceIn(0f, 1f) else 0f
             val buffer = if (duration > 0) (buffered.toDouble() / duration).toFloat().coerceIn(0f, 1f) else 0f
             val preview = dragFraction?.let { (duration * it.toDouble()).roundToLong() } ?: position
+            if (dragFraction != null && seekPreviewEnabled) {
+                Column(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 6.dp)
+                    .clip(RoundedCornerShape(12.dp)).background(Color(0xE6141926)).padding(6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    previewFrame?.takeIf { kotlin.math.abs(previewAt - preview) <= 2000L }?.let { frame ->
+                        Image(frame.asImageBitmap(), contentDescription = "Seek frame preview",
+                            modifier = Modifier.width(if (compact) 96.dp else 140.dp).aspectRatio(16f / 9).clip(RoundedCornerShape(8.dp)),
+                            contentScale = ContentScale.Fit)
+                    }
+                    Text(luminaTransportTime(preview), color = Color.White,
+                        style = MaterialTheme.typography.labelMedium, modifier = Modifier.semantics { contentDescription = "Seek preview time" })
+                }
+            }
             if (showTime) Row(
                 Modifier.fillMaxWidth().padding(horizontal = 9.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
