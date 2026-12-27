@@ -1937,46 +1937,46 @@ private fun PlayerScreen(
         if (overlay != null && !locked && !playbackFailed && !pip && !popupActive) {
             if (overlay.dial != null && overlay.value != null) {
                 LuminaEdgeDial(overlay.dial, overlay.value, playerAccent, Modifier.matchParentSize().safeDrawingPadding(), maximum = overlay.maximum, palette = chrome)
-            } else Surface(Modifier.align(Alignment.Center).padding(20.dp), shape = RoundedCornerShape(16.dp), color = chrome.fill, contentColor = chrome.ink) {
-                Column(Modifier.widthIn(min = 160.dp).padding(horizontal = 18.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(overlay.label, style = MaterialTheme.typography.titleSmall)
-                    overlay.value?.let { progress ->
-                        LinearProgressIndicator(progress = { progress }, modifier = Modifier.width(132.dp), color = chrome.accent, trackColor = chrome.ink.copy(alpha = .25f))
-                    }
+            } else Column(Modifier.align(Alignment.Center).padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(overlay.label, color = chrome.ink,
+                    style = MaterialTheme.typography.titleSmall.luminaVideoShadow(chrome.ink))
+                overlay.value?.let { progress ->
+                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.width(132.dp).height(2.dp),
+                        color = chrome.accent, trackColor = chrome.ink.copy(alpha = .55f))
                 }
             }
         }
         AnimatedVisibility(visible = !pip && !locked && !popupActive && (controlsVisible || playbackFailed), enter = fadeIn(tween(motionMs)), exit = fadeOut(tween(motionMs.coerceAtMost(120)))) {
-            Box(Modifier.fillMaxWidth().background(chrome.fill)) {
+            Box(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().safeDrawingPadding().padding(horizontal = 8.dp, vertical = 4.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    ActionMark(Mark.Back, "Back to library", chrome.ink, onBack)
-                    if (controls.title) Text(title, modifier = Modifier.weight(1f).padding(horizontal = 3.dp), color = chrome.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium) else Spacer(Modifier.weight(1f))
+                    LuminaVideoActionMark(Mark.Back, "Back to library", chrome.ink, onBack)
+                    if (controls.title) Text(title, modifier = Modifier.weight(1f).padding(horizontal = 3.dp), color = chrome.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium.luminaVideoShadow(chrome.ink)) else Spacer(Modifier.weight(1f))
                     if (!narrowToolbar && config.screenWidthDp >= 480) quickTools.forEach { label ->
-                        ActionMark(quickIcon(label), label, chrome.accent) { openQuick(label) }
+                        LuminaVideoActionMark(quickIcon(label), label, chrome.accent) { openQuick(label) }
                     }
-                    if (!narrowToolbar) ActionMark(Mark.Rotate, "Rotate video or screen", chrome.ink) { showRotate = true }
-                    LuminaTouchLock(false, chrome, controls.radius) { setTouchLock(true) }
-                    if (!narrowToolbar) ActionMark(if (immersive) Mark.Collapse else Mark.Expand, if (immersive) "Exit fullscreen" else "Fullscreen", chrome.ink) { immersive = !immersive }
-                    ActionMark(Mark.Settings, "Playback options", chrome.ink) { showOverlay(); showPlayerMenu = true }
+                    if (!narrowToolbar) LuminaVideoActionMark(Mark.Rotate, "Rotate video or screen", chrome.ink) { showRotate = true }
+                    LuminaTouchLock(false, chrome) { setTouchLock(true) }
+                    if (!narrowToolbar) LuminaVideoActionMark(if (immersive) Mark.Collapse else Mark.Expand, if (immersive) "Exit fullscreen" else "Fullscreen", chrome.ink) { immersive = !immersive }
+                    LuminaVideoActionMark(Mark.Settings, "Playback options", chrome.ink) { showOverlay(); showPlayerMenu = true }
                 }
                 if ((config.screenWidthDp < 480 || narrowToolbar) && quickTools.isNotEmpty()) {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                        quickTools.forEach { label -> ActionMark(quickIcon(label), label, chrome.accent) { openQuick(label) } }
+                        quickTools.forEach { label -> LuminaVideoActionMark(quickIcon(label), label, chrome.accent) { openQuick(label) } }
                     }
                 }
                 }
             }
         }
         if (!pip && !locked && !popupActive && !controlsVisible && (!gestureSettings.master || !gestureSettings.singleTap)) {
-            Surface(Modifier.align(Alignment.TopEnd).safeDrawingPadding(), color = chrome.fill,
-                shape = RoundedCornerShape(24.dp)) {
-                ActionMark(Mark.More, "Show controls", chrome.ink, ::showOverlay)
+            Box(Modifier.align(Alignment.TopEnd).safeDrawingPadding()) {
+                LuminaVideoActionMark(Mark.More, "Show controls", chrome.ink, ::showOverlay)
             }
         }
         if (locked && !pip) {
             Box(Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp)) {
-                LuminaTouchLock(true, chrome, controls.radius) { setTouchLock(false) }
+                LuminaTouchLock(true, chrome) { setTouchLock(false) }
             }
         }
         if (playbackFailed && !locked && !pip) {
@@ -2125,15 +2125,11 @@ private fun PlayerScreen(
     }
 }
 
-/** Lock and unlock use exactly the same linked player-control fill, opacity and radius. */
+/** Lock/unlock stay floating like all other player actions. */
 @Composable
-private fun LuminaTouchLock(locked: Boolean, palette: LuminaOverlayPalette, radius: Int, action: () -> Unit) {
-    val ink = palette.ink
-    Box(contentAlignment = Alignment.Center) {
-        Box(Modifier.size(38.dp).clip(RoundedCornerShape(radius.coerceIn(8, 32).dp))
-            .background(palette.fill))
-        ActionMark(if (locked) Mark.Unlock else Mark.Lock, if (locked) "Unlock controls" else "Lock controls", ink, action)
-    }
+private fun LuminaTouchLock(locked: Boolean, palette: LuminaOverlayPalette, action: () -> Unit) {
+    LuminaVideoActionMark(if (locked) Mark.Unlock else Mark.Lock,
+        if (locked) "Unlock controls" else "Lock controls", palette.ink, action)
 }
 
 /** Requested column count is a maximum; keep cards readable on narrow phones or large type. */

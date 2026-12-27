@@ -74,14 +74,14 @@ internal fun LuminaOverlaySettings(
     ControlSwitch("Show buffered timeline", options.buffered) { onChange(options.copy(buffered = it)) }
     ControlSwitch("Keep controls visible while paused", options.paused) { onChange(options.copy(paused = it)) }
     ControlSwitch("High contrast overlay", options.contrast) { onChange(options.copy(contrast = it)) }
-    Text("Overlay opacity (%)")
-    Text("A contrast scrim keeps controls readable over bright or dark video.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("Seek preview opacity (%)")
+    Text("Playback icons and sliders float directly on video. This opacity is for the seek thumbnail and time preview.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     LuminaRulerSlider(options.opacity.toFloat(), { onChange(options.copy(opacity = it.toInt())) }, valueRange = 0f..100f)
     ControlSwitch("Show skip buttons", options.skip) { onChange(options.copy(skip = it)) }
     ControlSwitch("Show remaining time", options.remaining) { onChange(options.copy(remaining = it)) }
     ControlSwitch("Show video filename", options.title) { onChange(options.copy(title = it)) }
     HorizontalDivider()
-    Text("Transport corner radius (dp)")
+    Text("Seek preview corner radius (dp)")
     LuminaRulerSlider(options.radius.toFloat(), { onChange(options.copy(radius = it.toInt())) }, valueRange = 0f..40f)
     Text("Timeline thickness (dp)")
     LuminaRulerSlider(options.timeline.toFloat(), { onChange(options.copy(timeline = it.toInt())) }, valueRange = 1f..6f, steps = 4)

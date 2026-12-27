@@ -1,6 +1,8 @@
 package com.lumina.player
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
@@ -10,6 +12,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -176,3 +180,23 @@ internal fun ActionMark(mark: Mark, label: String, tint: Color, onClick: () -> U
     }
 }
 
+
+/** Only the glyph receives a small opposing-color shadow: no scrim, pill or tile. */
+@Composable
+internal fun LuminaVideoMark(mark: Mark, tint: Color, modifier: Modifier = Modifier.size(22.dp)) {
+    Box(modifier) {
+        LuminaMark(mark, luminaReadableInk(tint).copy(alpha = .85f * tint.alpha),
+            Modifier.matchParentSize().offset(x = .8.dp, y = .8.dp))
+        LuminaMark(mark, tint, Modifier.matchParentSize())
+    }
+}
+
+internal fun TextStyle.luminaVideoShadow(ink: Color): TextStyle =
+    copy(shadow = Shadow(luminaReadableInk(ink).copy(alpha = .9f), Offset(1f, 1f), 2f))
+
+@Composable
+internal fun LuminaVideoActionMark(mark: Mark, label: String, tint: Color, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(48.dp).semantics { contentDescription = label }) {
+        LuminaVideoMark(mark, tint)
+    }
+}

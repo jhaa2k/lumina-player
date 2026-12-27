@@ -287,6 +287,28 @@ second_seek=$(grep -F 'Timeline seek committed:' "$fixture/playback.log" | tail 
 wait_log 'Timeline preview decoded'
 wait_log 'Timeline thumbnail displayed'
 find_label 'Play'
+# Compare the exact paused video with and without controls. Large changed regions
+# would mean a transport/toolbar plate is covering the frame again.
+adb exec-out screencap -p > dist/screenshots/19-floating-controls.png
+adb shell input tap "$((w / 4))" "$((h / 2))"
+sleep .55
+capture_ui
+if node_center 'Play' >/dev/null 2>&1; then
+  echo 'Tap did not hide floating controls' >&2; exit 1
+fi
+adb exec-out screencap -p > dist/screenshots/20-unobscured-video.png
+python3 - dist/screenshots/19-floating-controls.png dist/screenshots/20-unobscured-video.png <<'PYPLATES'
+import subprocess,sys
+def rgb(shot):
+    return subprocess.check_output(["ffmpeg","-v","error","-i",shot,"-vf","format=rgb24","-frames:v","1","-f","rawvideo","-"])
+a,b=map(rgb,sys.argv[1:])
+assert len(a)==len(b) and len(a)>0
+changed=sum(max(abs(a[i+j]-b[i+j]) for j in range(3))>20 for i in range(0,len(a),3))/(len(a)//3)
+assert 0.0001 < changed < .045, f"Unexpected plate or absent controls: {changed:.2%} changed pixels"
+print(f"Verified: floating controls leave {1-changed:.2%} of video pixels unobscured")
+PYPLATES
+adb shell input tap "$((w / 4))" "$((h / 2))"
+find_label 'Play'
 lock=$(node_center 'Lock controls')
 gear=$(node_center 'Playback options')
 rotate=$(node_center 'Rotate video or screen')

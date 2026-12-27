@@ -5,6 +5,7 @@ import android.view.TextureView
 import android.view.WindowManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -383,7 +384,29 @@ internal fun LuminaPanelGrid(options: List<LuminaPanelOption>, modifier: Modifie
 
 @Composable
 internal fun LuminaPanelSection(label: String, options: List<LuminaPanelOption>) {
-    Text(label, Modifier.padding(top = 4.dp, bottom = 1.dp).semantics { heading() },
-        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
-    LuminaPanelGrid(options)
+    if (options.isEmpty()) return
+    val colors = MaterialTheme.colorScheme
+    Text(label, Modifier.padding(start = 10.dp, top = 6.dp, bottom = 1.dp).semantics { heading() },
+        color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+    // A single full-width row avoids squeezed icon/label stacks, especially in the
+    // narrow landscape panel. Keep icons decorative and the complete row clickable.
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        options.forEach { option ->
+            val selected = option.selected == true
+            val ink = (if (selected) colors.onPrimaryContainer else colors.onSurface)
+                .copy(alpha = if (option.enabled) 1f else .38f)
+            val action = if (option.selected == null)
+                Modifier.clickable(enabled = option.enabled, role = Role.Button, onClick = option.action)
+            else Modifier.selectable(selected, enabled = option.enabled, role = Role.RadioButton, onClick = option.action)
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+                .background(if (selected) colors.primaryContainer else Color.Transparent)
+                .then(action).padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                LuminaMark(option.mark, if (selected) ink else colors.primary.copy(alpha = if (option.enabled) 1f else .38f), Modifier.size(22.dp))
+                Text(option.label, Modifier.weight(1f), color = ink, style = MaterialTheme.typography.bodyMedium)
+                if (selected) LuminaMark(Mark.Check, ink, Modifier.size(18.dp))
+            }
+        }
+    }
 }

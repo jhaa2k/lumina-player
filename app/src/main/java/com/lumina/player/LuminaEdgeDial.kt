@@ -3,9 +3,7 @@ package com.lumina.player
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -60,7 +58,6 @@ internal fun LuminaEdgeDial(side: LuminaDialSide, value: Float, accent: Color, m
         val dialWidth = (dialHeight * .47f).coerceIn(72.dp, 112.dp).coerceAtMost(maxWidth)
         Box(
             Modifier.align(badgeAlign).width(dialWidth).height(dialHeight)
-                .background(palette.fill, RoundedCornerShape(20.dp))
                 .clearAndSetSemantics {
                     contentDescription = "${side.title} $percent percent${if (percent > 100) ", Lumina boost" else ""}"
                     progressBarRangeInfo = ProgressBarRangeInfo(currentValue, 0f..cap)
@@ -99,6 +96,7 @@ internal fun LuminaEdgeDial(side: LuminaDialSide, value: Float, accent: Color, m
                     drawIntoCanvas {
                         paint.style = Paint.Style.FILL
                         paint.color = palette.ink.toArgb()
+                        paint.setShadowLayer(1.2.dp.toPx(), .5.dp.toPx(), .5.dp.toPx(), luminaReadableInk(palette.ink).toArgb())
                         it.nativeCanvas.drawText(label, x, y, paint)
                     }
                 }
@@ -112,14 +110,13 @@ internal fun LuminaEdgeDial(side: LuminaDialSide, value: Float, accent: Color, m
             Column(
                 Modifier.align(badgeAlign)
                     .absolutePadding(left = if (left) 4.dp else 0.dp, right = if (left) 0.dp else 4.dp)
-                    .background(palette.fill.copy(alpha = 1f), RoundedCornerShape(14.dp))
                     .padding(horizontal = 6.dp, vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                LuminaMark(side.mark, glow, Modifier.size(17.dp))
-                Text("$percent%", color = palette.ink, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                if (percent > 100) Text("BOOST", color = glow, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                LuminaVideoMark(side.mark, glow, Modifier.size(17.dp))
+                Text("$percent%", color = palette.ink, style = MaterialTheme.typography.labelMedium.luminaVideoShadow(palette.ink), maxLines = 1)
+                if (percent > 100) Text("BOOST", color = glow, style = MaterialTheme.typography.labelSmall.luminaVideoShadow(glow), maxLines = 1)
             }
         }
     }

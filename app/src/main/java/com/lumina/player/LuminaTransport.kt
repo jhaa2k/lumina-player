@@ -144,14 +144,12 @@ internal fun LuminaTransport(
     val interval = skipSeconds.coerceIn(1, 120) * 1000L
     val palette = chrome ?: luminaOverlayPalette(if (highContrast) Color.Black else tint, if (highContrast) .96f else opacity, accent)
     val pill = palette.fill
-    val shape = RoundedCornerShape(radius.dp)
     val foreground = palette.ink
     val centerAccent = palette.accent
     val timelineAccent = centerAccent
     Box(modifier.fillMaxSize()) {
         Row(
             Modifier.align(Alignment.Center)
-                .background(pill, shape)
                 .padding(horizontal = if (compact) 4.dp else 8.dp, vertical = 3.dp),
             horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -192,7 +190,7 @@ internal fun LuminaTransport(
                     val cardWidth = (if (compact) 120.dp else 160.dp).coerceAtMost(maxWidth)
                     val offset = luminaPreviewOffset(maxWidth.value, cardWidth.value, drag, 9f).dp
                     Column(Modifier.absoluteOffset(x = offset).width(cardWidth)
-                        .clip(RoundedCornerShape(14.dp)).background(pill).padding(5.dp),
+                        .clip(RoundedCornerShape(radius.coerceIn(0, 24).dp)).background(pill).padding(5.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         if (seekPreviewEnabled) {
                             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9)
@@ -216,19 +214,19 @@ internal fun LuminaTransport(
                     }
                 }
             }
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(pill)) {
+            Column(Modifier.fillMaxWidth()) {
             if (showTime) Row(
                 Modifier.fillMaxWidth().padding(horizontal = 9.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(luminaTransportTime(preview), color = foreground, style = MaterialTheme.typography.labelMedium)
+                Text(luminaTransportTime(preview), color = foreground, style = MaterialTheme.typography.labelMedium.luminaVideoShadow(foreground))
                 Text(if (duration <= 0) "--:--" else if (remaining) "−" + luminaTransportTime((duration - preview).coerceAtLeast(0)) else luminaTransportTime(duration), color = foreground,
                     modifier = Modifier.clickable(enabled = duration > 0, role = Role.Button,
                         onClickLabel = if (remaining) "Show total duration" else "Show remaining time") {
                         onToggleTime(); reportActivity()
                     }.sizeIn(minWidth = 48.dp, minHeight = if (compact) 40.dp else 48.dp).wrapContentSize(Alignment.CenterEnd),
-                    style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.End)
+                    style = MaterialTheme.typography.labelMedium.luminaVideoShadow(foreground), textAlign = TextAlign.End)
             }
             LuminaSeekTimeline(
                 fraction = dragFraction ?: progress,
@@ -268,7 +266,7 @@ private fun LuminaTransportButton(
         onClick = onClick,
         enabled = enabled,
         modifier = Modifier.size(target).semantics { contentDescription = label },
-    ) { LuminaMark(mark, tint.copy(alpha = if (enabled) 1f else .37f), Modifier.size(if (target > 48.dp) 30.dp else 22.dp)) }
+    ) { LuminaVideoMark(mark, tint.copy(alpha = if (enabled) 1f else .37f), Modifier.size(if (target > 48.dp) 30.dp else 22.dp)) }
 }
 
 @Composable
@@ -339,8 +337,8 @@ private fun LuminaSeekTimeline(
         val centerY = size.height * .42f
         val lineWidth = lineDp.dp.toPx()
         fun point(progress: Float) = Offset(left + (right - left) * progress, centerY)
-        drawLine(ink.copy(alpha = .30f), point(0f), point(1f), lineWidth, StrokeCap.Round)
-        if (buffer > 0f) drawLine(ink.copy(alpha = .45f), point(0f), point(buffer), lineWidth, StrokeCap.Round)
+        drawLine(ink.copy(alpha = .55f), point(0f), point(1f), lineWidth, StrokeCap.Round)
+        if (buffer > 0f) drawLine(ink.copy(alpha = .72f), point(0f), point(buffer), lineWidth, StrokeCap.Round)
         if (enabled && fraction > 0f) drawLine(accent, point(0f), point(fraction), lineWidth, StrokeCap.Round)
         if (ticks && enabled) {
             val count = if (size.width > 540.dp.toPx()) 16 else 8
