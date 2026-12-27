@@ -4,12 +4,12 @@ set -euo pipefail
 if [[ "${IS_RELEASE:-false}" == true ]]; then
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
-  if [[ "${GITHUB_REF_TYPE:-}" == branch || "${GITHUB_REF_NAME:-}" == v0.7.5 ]]; then
+  if [[ "${GITHUB_REF_TYPE:-}" == branch || "${GITHUB_REF_NAME:-}" == v0.7.6 ]]; then
     curl --fail --silent --show-error --location --retry 3 \
-      https://github.com/jhaa2k/lumina-player/releases/download/v0.6.2/lumina-player.apk \
+      https://github.com/jhaa2k/lumina-player/releases/download/v0.7.5/lumina-player.apk \
       -o "$tmp/previous.apk"
     adb install "$tmp/previous.apk"
-    adb shell dumpsys package com.lumina.player | grep -F 'versionName=0.6.2'
+    adb shell dumpsys package com.lumina.player | grep -F 'versionName=0.7.5'
     old_uid=$(adb shell dumpsys package com.lumina.player | grep -m1 'userId=' | tr -d '\r' || true)
     old_install=$(adb shell dumpsys package com.lumina.player | grep -m1 'firstInstallTime=' | tr -d '\r' || true)
     test -n "$old_uid" && test -n "$old_install"

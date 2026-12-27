@@ -19,6 +19,8 @@ adb shell svc wifi disable
 adb shell svc data disable
 adb shell am instrument -w com.lumina.player/.SettingsBackupInstrumentation | tee "$fixture/backup.log"
 grep -F 'Verified 8 sort backup round trips' "$fixture/backup.log"
+adb shell am instrument -w com.lumina.player/.SharingInstrumentation | tee "$fixture/share.log"
+grep -F 'Verified incoming single/multi share and outgoing read-only URI grants' "$fixture/share.log"
 adb shell run-as com.lumina.player mkdir -p files
 for shape in landscape portrait; do
   adb shell run-as com.lumina.player sh -c "'cat > files/$shape.mp4'" < "$fixture/$shape.mp4"
@@ -106,6 +108,7 @@ adb shell wm size reset
 adb shell settings put system font_scale 1.0
 start_intent -a android.intent.action.MAIN
 find_label 'Open file'
+tap_label 'Folders'
 tap_label 'Library actions'
 find_label 'Browse storage folders'
 tap_label 'Close Library actions'
@@ -135,7 +138,9 @@ adb shell pm grant com.lumina.player android.permission.READ_EXTERNAL_STORAGE
 adb shell am instrument -w com.lumina.player/.LibraryFixtureInstrumentation | tee "$fixture/seed.log"
 grep -F 'Published 2 fixture videos' "$fixture/seed.log"
 start_intent -a android.intent.action.MAIN
-find_label 'Folders'
+find_label 'Recently added'
+adb exec-out screencap -p > dist/screenshots/00-reference-home.png
+tap_label 'Folders'
 find_label 'Switch to grid'
 find_label 'Lumina-QA'
 check_library_theme() {
@@ -205,6 +210,14 @@ tap_label 'Close Library filters'
 find_label 'library-landscape.mp4'
 echo 'Verified: MediaStore folders, file details and orientation filtering work offline'
 
+# Play a shared local file on a cold launch and a second one while the player is already open.
+adb logcat -c
+start_intent -a android.intent.action.SEND -t video/mp4 --eu android.intent.extra.STREAM 'file:///data/user/0/com.lumina.player/files/landscape.mp4'
+wait_log 'Playback ready'
+adb logcat -c
+adb shell am start -W -a android.intent.action.SEND -t video/mp4 --eu android.intent.extra.STREAM 'file:///data/user/0/com.lumina.player/files/portrait.mp4' -n com.lumina.player/.MainActivity | grep -F 'Status: ok'
+wait_log 'Playback ready'
+echo 'Verified: cold and warm direct Share to Lumina playback'
 adb logcat -c
 start_intent -a android.intent.action.VIEW -t video/mp4 -d 'https://example.invalid/no.mp4'
 find_label 'Open a local video'

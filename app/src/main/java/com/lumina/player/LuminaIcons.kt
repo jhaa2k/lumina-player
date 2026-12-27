@@ -18,7 +18,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 internal enum class Mark {
-    Play, Pause, File, Folder, Link, Settings, Search, Back, Expand, Collapse,
+    Play, Pause, File, Folder, Link, Home, Share, Moon, Settings, Search, Back, Expand, Collapse,
     Sound, Mute, Lock, Unlock, More, MoreVertical, Rotate, Grid, List, ChevronRight, ChevronDown,
     SkipBack, SkipForward, SeekBack, SeekForward, Captions, Brightness, Equalizer,
     Queue, Download, Check, Close, Plus, Heart, Clock, PictureInPicture, Sort, Reset, Camera, Scissors, Info, Gesture, Headphones, Shuffle, Edit, Trash
@@ -63,6 +63,9 @@ internal fun LuminaMark(mark: Mark, tint: Color, modifier: Modifier = Modifier.s
             Mark.Shuffle -> { path(4,7, 8,7, 16,17, 20,17); path(17,14, 20,17, 17,20); path(4,17, 8,17, 11,13); path(13,11, 16,7, 20,7); path(17,4, 20,7, 17,10) }
             Mark.Edit -> { path(5,16, 15,6, 19,10, 9,20, 4,21, 5,16, closed = true); path(13,8,17,12) }
             Mark.Trash -> { path(4,6,20,6); path(9,6,9,3,15,3,15,6); path(6,6,7,21,17,21,18,6); path(10,10,10,17); path(14,10,14,17) }
+            Mark.Home -> { path(3,11,12,3,21,11); path(6,10,6,21,10,21,10,15,14,15,14,21,18,21,18,10) }
+            Mark.Share -> { circle(5,12,2); circle(18,5,2); circle(18,19,2); path(7,11,16,6); path(7,13,16,18) }
+            Mark.Moon -> { arc(3,3,18,18,20f,275f); arc(10,2,14,14,95f,155f) }
             Mark.Play -> path(8,5, 19,12, 8,19, closed = true)
             Mark.Pause -> { path(9,5, 9,19); path(15,5, 15,19) }
             Mark.File -> { path(6,3, 14,3, 19,8, 19,21, 6,21, closed = true); path(14,3, 14,8, 19,8) }

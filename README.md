@@ -101,3 +101,8 @@ Cleaner mirrored volume and brightness indicators: flat tick marks, solid labels
 ### v0.7.4
 - Only previously horizontally scrolling property choice strips are now compact, arrowless, full-width dropdown selectors: Settings, gesture options, player controls and shortcuts, pop-up styles, speed and timer presets, video angle, captions and palette presets. Current value and selected check are visible, with disabled choices preserved.
 - Color wheel/HEX, numeric sliders, switches, navigation tabs, playback action rows, equalizer grid, and library action/choice grids remain unchanged.
+
+### v0.7.6
+- New Home dashboard: adaptive folder shortcuts, recently added files, large Continue watching hero, search, filled four-destination navigation; existing Library folders/videos, sort/filter, selection and file tools retained. Grouped settings follow the provided reference and retain the chosen accent.
+- Android Share and Open with accept local/granted videos, including multiple files as a queue, on cold/warm launches. Share to compatible Android apps/devices via system chooser (Quick Share/Bluetooth when available); no network or cast server. File paths without a shareable content URI are not exposed.
+- Preferred subtitle language applies to embedded tracks; background audio and visible hidden folders can be controlled from Settings. No internet permission.

@@ -33,7 +33,7 @@ internal fun LuminaSettingsScreen(
     grid: Boolean, setGrid: (Boolean) -> Unit,
     incognito: Boolean, onIncognito: () -> Unit,
     appLockEnabled: Boolean, toggleLock: () -> Unit, lockNow: () -> Unit,
-    onFolders: () -> Unit, onScan: () -> Unit, canScan: Boolean,
+    onFolders: () -> Unit, onShare: () -> Unit, onScan: () -> Unit, canScan: Boolean,
     onChanged: () -> Unit, onBack: () -> Unit,
 ) {
     var category by rememberSaveable { mutableStateOf<String?>(null) }
@@ -61,7 +61,10 @@ internal fun LuminaSettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     @Suppress("UNUSED_VARIABLE") val refreshToken = generation
                     when (current) {
-                        null -> LuminaSettingsHub { category = it.name }
+                        null -> LuminaSettingsHub(prefs, mode, onOpen = { category = it.name },
+                            onBackground = { flag("pro_background_allowed", it) },
+                            onHidden = { flag("library_show_hidden", it) },
+                            onScan = if (canScan) onScan else null, onShare = onShare)
 
                         LuminaPage.Appearance -> LuminaSection {
                             LuminaChoices("Theme", listOf("System", "Light", "Dark", "AMOLED"), mode, setMode)
@@ -149,9 +152,12 @@ internal fun LuminaSettingsScreen(
                             LuminaToggle("Queue folder when opening a video", prefs.getBoolean("library_queue", true)) { flag("library_queue", it) }
                             LuminaToggle("Continue watching card", prefs.getBoolean("library_resume_card", true)) { flag("library_resume_card", it) }
                             LuminaSettingAction("Manage folders", onClick = onFolders)
-                            if (canScan) LuminaSettingAction("Rescan device videos", onClick = onScan)
                         }
                         LuminaPage.Captions -> LuminaSection {
+                            val languages = listOf("Auto", "en", "hi", "or", "es", "fr", "ja", "ko", "zh", "ar")
+                            LuminaChoices("Preferred subtitle language", listOf("Automatic","English","Hindi","Odia","Spanish","French","Japanese","Korean","Chinese","Arabic"),
+                                languages.indexOf(prefs.getString("subtitle_preferred_language", "Auto")).coerceAtLeast(0)) { string("subtitle_preferred_language", languages[it]) }
+                            Text("Applies to embedded subtitle tracks when available.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                             LuminaCaptionPreferences()
                         }
                         LuminaPage.Privacy -> LuminaSection {
@@ -185,52 +191,64 @@ private enum class LuminaPage(val title: String, val detail: String, val icon: M
 }
 
 @Composable
-private fun LuminaSettingsHub(onOpen: (LuminaPage) -> Unit) {
+private fun LuminaSettingsHub(prefs: SharedPreferences, mode: Int, onOpen: (LuminaPage) -> Unit,
+    onBackground: (Boolean) -> Unit, onHidden: (Boolean) -> Unit, onScan: (() -> Unit)?, onShare: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Text("Personalize Lumina", style = MaterialTheme.typography.titleMedium, color = colors.onBackground)
-    Text("Changes save automatically.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        // Two cards only when there is enough room for their labels; larger text stays single-column.
-        val twoColumns = maxWidth >= 590.dp && LocalDensity.current.fontScale <= 1.25f
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (twoColumns) {
-                LuminaPage.values().toList().chunked(2).forEach { pair ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        pair.forEach { entry ->
-                            LuminaCategoryTile(entry, Modifier.weight(1f)) { onOpen(entry) }
-                        }
-                    }
-                }
-            } else LuminaPage.values().forEach { entry ->
-                LuminaCategoryTile(entry, Modifier.fillMaxWidth()) { onOpen(entry) }
-            }
+    Text("Personalize Lumina", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+    val theme = listOf("System","Light","Dark","AMOLED").getOrElse(mode) { "System" }
+    SettingsGroup("Appearance") {
+        LuminaCategoryTile(LuminaPage.Appearance, "Theme · $theme") { onOpen(LuminaPage.Appearance) }
+        LuminaCategoryTile(LuminaPage.Popups, "Blur, opacity & color") { onOpen(LuminaPage.Popups) }
+    }
+    SettingsGroup("Playback") {
+        LuminaCategoryTile(LuminaPage.Playback, "Resume, speed & rotation") { onOpen(LuminaPage.Playback) }
+        LuminaCategoryTile(LuminaPage.Controls, "Gestures & controls") { onOpen(LuminaPage.Controls) }
+        LuminaToggle("Allow background audio", prefs.getBoolean("pro_background_allowed", true), onBackground)
+    }
+    SettingsGroup("Subtitles and audio") {
+        LuminaCategoryTile(LuminaPage.Captions, "Language & style") { onOpen(LuminaPage.Captions) }
+        LuminaCategoryTile(LuminaPage.Audio, "Equalizer & volume") { onOpen(LuminaPage.Audio) }
+    }
+    SettingsGroup("Library") {
+        LuminaCategoryTile(LuminaPage.Library, "Folders & display") { onOpen(LuminaPage.Library) }
+        LuminaToggle("Show hidden folders", prefs.getBoolean("library_show_hidden", false), onHidden)
+        if (onScan != null) LuminaSettingAction("Scan for videos", onScan)
+    }
+    SettingsGroup("Sharing and privacy") {
+        LuminaSettingAction("Share & receive videos", onShare)
+        LuminaCategoryTile(LuminaPage.Privacy, "Lock, incognito & backup") { onOpen(LuminaPage.Privacy) }
+    }
+    Text("Changes save automatically · Offline", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+}
+
+@Composable
+private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(title.uppercase(java.util.Locale.ROOT), color = colors.primary, style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(start = 2.dp, top = 6.dp).semantics { heading() })
+        Surface(shape = RoundedCornerShape(20.dp), color = colors.surface) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 5.dp, horizontal = 6.dp), content = content)
         }
     }
 }
 
 @Composable
-private fun LuminaCategoryTile(entry: LuminaPage, modifier: Modifier, onOpen: () -> Unit) {
+private fun LuminaCategoryTile(entry: LuminaPage, detail: String, onOpen: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Surface(
-        onClick = onOpen, modifier = modifier.clearAndSetSemantics {
-            contentDescription = entry.title
-            role = Role.Button
-            onClick { onOpen(); true }
-        },
-        color = colors.surface, shape = RoundedCornerShape(18.dp),
-    ) {
-        Row(Modifier.heightIn(min = 58.dp).padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Surface(shape = RoundedCornerShape(12.dp), color = colors.primaryContainer) {
-                Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
-                    LuminaMark(entry.icon, colors.onPrimaryContainer)
-                }
-            }
+    Surface(onClick = onOpen, modifier = Modifier.fillMaxWidth().clearAndSetSemantics {
+        contentDescription = entry.title
+        role = Role.Button
+        onClick { onOpen(); true }
+    }, shape = RoundedCornerShape(13.dp), color = colors.surface) {
+        Row(Modifier.heightIn(min = 54.dp).padding(horizontal = 9.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            LuminaMark(entry.icon, colors.primary, Modifier.size(22.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(entry.title, color = colors.onSurface, style = MaterialTheme.typography.titleSmall)
-                Text(entry.detail, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                Text(entry.title, color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
+                Text(detail, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
             }
-            LuminaMark(Mark.ChevronRight, colors.onSurfaceVariant, Modifier.size(16.dp))
+            LuminaMark(Mark.ChevronRight, colors.onSurfaceVariant, Modifier.size(18.dp))
         }
     }
 }
