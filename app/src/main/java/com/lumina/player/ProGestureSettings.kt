@@ -134,14 +134,9 @@ internal fun ProGestureSettingsDialog(
                 }
                 ProGestureSwitch("Double-tap sides", "Skip back on the left or forward on the right.",
                     state.doubleSides, state.master) { setFlag("double_sides", it) }
-                Text("Skip interval", style = MaterialTheme.typography.labelLarge)
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for (seconds in GestureSkipSeconds) FilterChip(
-                        selected = state.skipSeconds == seconds,
-                        enabled = state.master && state.doubleSides,
-                        onClick = { update { putInt(GesturePrefix + "skip_seconds", seconds) } },
-                        label = { Text("$seconds s") },
-                    )
+                val skips = GestureSkipSeconds.toList()
+                LuminaPropertyDropdown("Skip interval", skips.map { "$it s" }, skips.indexOf(state.skipSeconds), enabled = state.master && state.doubleSides) {
+                    update { putInt(GesturePrefix + "skip_seconds", skips[it]) }
                 }
                 ProGestureSwitch("Double-tap center", "Play or pause.", state.doubleCenter, state.master) {
                     setFlag("double_center", it)
@@ -171,14 +166,9 @@ internal fun ProGestureSettingsDialog(
                 }
 
                 HorizontalDivider()
-                Text("Hold on the video", style = MaterialTheme.typography.titleSmall)
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for (hold in ProGestureHold.values()) FilterChip(
-                        selected = state.holdAction == hold,
-                        enabled = state.master,
-                        onClick = { update { putString(GesturePrefix + "hold_action", hold.name) } },
-                        label = { Text(hold.label) },
-                    )
+                val holds = ProGestureHold.values().toList()
+                LuminaPropertyDropdown("Hold on the video", holds.map { it.label }, holds.indexOf(state.holdAction), enabled = state.master) {
+                    update { putString(GesturePrefix + "hold_action", holds[it].name) }
                 }
                 Text("Hold threshold: " + state.holdMillis + " ms", style = MaterialTheme.typography.labelLarge)
                 LuminaRulerSlider(

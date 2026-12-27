@@ -94,12 +94,12 @@ start_intent -a android.intent.action.MAIN
 tap_label 'Library settings'
 find_label 'Personalize Lumina'
 tap_label 'Appearance'
-find_label 'Theme'
+find_label 'Select Theme'
 if node_center 'Resume' >/dev/null 2>&1; then exit 1; fi
 adb exec-out screencap -p > dist/screenshots/00-narrow-appearance.png
 tap_label 'Back to settings'
 tap_label 'Playback'
-find_label 'Screen rotation default'
+find_label 'Select Screen rotation default'
 if node_center 'Accent' >/dev/null 2>&1; then exit 1; fi
 adb exec-out screencap -p > dist/screenshots/00-narrow-playback.png
 adb shell wm size reset
@@ -114,10 +114,22 @@ tap_label 'Library settings'
 find_label 'Personalize Lumina'
 adb exec-out screencap -p > dist/screenshots/01-settings-hub.png
 tap_label 'Appearance'
+tap_label 'Select Accent'
+find_label 'Violet'
 tap_label 'Violet'
 sleep 1
 adb shell run-as com.lumina.player cat shared_prefs/lumina.xml | grep -F 'name="appearance_accent" value="1"'
 adb exec-out screencap -p > dist/screenshots/01-settings.png
+tap_label 'Back to settings'
+tap_label 'Library & files'
+tap_label 'Select Sort videos by'
+tap_label 'Resolution'
+adb shell run-as com.lumina.player cat shared_prefs/lumina.xml | grep -F '<string name="library_sort">Resolution</string>'
+tap_label 'Select Sort videos by'
+tap_label 'Date added'
+tap_label 'Back to settings'
+tap_label 'Back from settings'
+echo 'Verified: arrowless property dropdowns select and persist values'
 # Exercise the folder-first UI from MediaStore with the same offline fixtures.
 adb shell pm grant com.lumina.player android.permission.READ_EXTERNAL_STORAGE
 adb shell am instrument -w com.lumina.player/.LibraryFixtureInstrumentation | tee "$fixture/seed.log"
@@ -130,6 +142,7 @@ check_library_theme() {
   local theme="$1" expected="$2"
   tap_label 'Library settings'
   tap_label 'Appearance'
+  tap_label 'Select Theme'
   tap_label "$theme"
   tap_label 'Back to settings'
   tap_label 'Back from settings'

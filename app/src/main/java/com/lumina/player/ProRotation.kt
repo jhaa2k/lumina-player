@@ -145,12 +145,9 @@ internal fun ProRotationDialog(
                 HorizontalDivider(Modifier.padding(vertical = 10.dp))
                 Text("Video angle", style = MaterialTheme.typography.titleMedium)
                 Text("Controls and subtitles stay upright.", style = MaterialTheme.typography.bodySmall)
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (angle in listOf(0, 90, 180, 270)) {
-                        FilterChip(selected = angle == videoAngle, onClick = { onAngle(angle) },
-                            label = { Text("$angle°") }, modifier = Modifier.heightIn(min = 48.dp))
-                    }
-                }
+                val angles = listOf(0, 90, 180, 270)
+                LuminaPropertyDropdown("Video angle", angles.map { "$it°" }, angles.indexOf(videoAngle)) { onAngle(angles[it]) }
+
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },

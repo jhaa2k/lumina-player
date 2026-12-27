@@ -425,10 +425,7 @@ fun ProSubtitleControls(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProSubtitleOptions(label: String, value: String, options: List<String>, onSelect: (String) -> Unit) {
-    Text(label, style = MaterialTheme.typography.labelLarge)
-    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        options.forEach { option -> FilterChip(value == option, { onSelect(option) }, { Text(option) }, modifier = Modifier.heightIn(min = 48.dp)) }
-    }
+    LuminaPropertyDropdown(label, options, options.indexOf(value)) { onSelect(options[it]) }
 }
 
 @Composable
@@ -498,8 +495,9 @@ internal fun LuminaSubtitleAppearance(style: ProSubtitleStyle, onStyle: (ProSubt
                 ProSubtitleOptions("Text color", style.color, proSubtitleColors) { onStyle(style.copy(color = it)) }
                 if (style.color == "Custom") LuminaColorEditor(style.customInk) { onStyle(style.copy(customInk = it)) }
                 var colorTarget by remember { mutableStateOf("") }
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Background", "Edge").forEach { target -> FilterChip(colorTarget == target, { colorTarget = if (colorTarget == target) "" else target }, { Text(target + " color") }) }
+                val colorTargets = listOf("", "Background", "Edge")
+                LuminaPropertyDropdown("Edit caption color", listOf("None", "Background color", "Edge color"), colorTargets.indexOf(colorTarget)) {
+                    colorTarget = colorTargets[it]
                 }
                 if (colorTarget.isNotEmpty()) androidx.compose.runtime.key(colorTarget) {
                     LuminaColorEditor(if (colorTarget == "Background") style.customBackground else style.customEdge) {

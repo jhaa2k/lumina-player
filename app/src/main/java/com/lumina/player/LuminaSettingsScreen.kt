@@ -239,12 +239,7 @@ private fun LuminaCategoryTile(entry: LuminaPage, modifier: Modifier, onOpen: ()
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LuminaChoices(title: String, labels: List<String>, selected: Int, choose: (Int) -> Unit) {
-    Text(title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleSmall)
-    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        labels.forEachIndexed { index, label ->
-            FilterChip(selected == index, { choose(index) }, { Text(label) }, modifier = Modifier.heightIn(min = 48.dp), colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primaryContainer, selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer))
-        }
-    }
+    LuminaPropertyDropdown(title, labels, selected, onSelect = choose)
 }
 
 @Composable

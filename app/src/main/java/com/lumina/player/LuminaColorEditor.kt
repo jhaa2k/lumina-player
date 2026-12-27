@@ -71,16 +71,11 @@ internal fun LuminaColorEditor(initial: Int, onColor: (Int) -> Unit) {
             drawCircle(Color.White, 8.dp.toPx(), point, style = Stroke(1.5.dp.toPx()))
         }
     }
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(0xFFFFFFFF, 0xFF000000, 0xFF171B1D, 0xFFC7F4A8, 0xFFD1BCFF, 0xFF9CDAFF, 0xFFFFD994, 0xFFFF8585).forEach { raw ->
-            val swatch = raw.toInt()
-            Box(Modifier.size(48.dp).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                .background(Color(swatch), CircleShape).clickable { choose(swatch) }
-                .semantics { contentDescription = "Color #" + hexOf(swatch) }, contentAlignment = Alignment.Center) {
-                if (current() == swatch) LuminaMark(Mark.Check, if (android.graphics.Color.luminance(swatch) >= .17913f) Color.Black else Color.White)
-            }
-        }
-    }
+    val palette = listOf(0xFFFFFFFF, 0xFF000000, 0xFF171B1D, 0xFFC7F4A8, 0xFFD1BCFF, 0xFF9CDAFF, 0xFFFFD994, 0xFFFF8585).map { it.toInt() }
+    val names = listOf("White", "Black", "Charcoal", "Mint", "Lavender", "Sky", "Amber", "Rose")
+    LuminaPropertyDropdown("Color preset", names, palette.indexOf(current()), unselectedLabel = "#${hexOf(current())}",
+        leading = { i -> Box(Modifier.size(22.dp).background(Color(palette[i]), CircleShape)
+            .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)) }) { choose(palette[it]) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.size(44.dp).background(color, RoundedCornerShape(10.dp)).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp)))
         OutlinedTextField(hex, { hex = it.uppercase().filter { c -> c in "0123456789ABCDEF" }.take(6) }, modifier = Modifier.weight(1f),

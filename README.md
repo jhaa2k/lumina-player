@@ -91,3 +91,7 @@ Cleaner mirrored volume and brightness indicators: flat tick marks, solid labels
 - Wrapping controls for smaller screens, larger fonts and landscape; selected panels retain full readable labels and 48dp minimum targets.
 - External subtitles: precise ±50/250ms, selectable ±2/10/60s range, exact millisecond input and reset. Audio/video resync reinitializes the decoders at the current position, preserves play/pause, and does not modify files. Manual signed audio offsets and embedded subtitle offsets remain unsupported.
 - Flat edge dial styling and Aurora palette retained. Offline-only. CI exercises backup round trips on Android 11, playback and upgrade tests.
+
+### v0.7.4
+- Only previously horizontally scrolling property choice strips are now compact, arrowless, full-width dropdown selectors: Settings, gesture options, player controls and shortcuts, pop-up styles, speed and timer presets, video angle, captions and palette presets. Current value and selected check are visible, with disabled choices preserved.
+- Color wheel/HEX, numeric sliders, switches, navigation tabs, playback action rows, equalizer grid, and library action/choice grids remain unchanged.

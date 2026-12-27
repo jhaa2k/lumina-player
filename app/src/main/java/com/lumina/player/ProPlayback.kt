@@ -240,10 +240,10 @@ internal fun ProPlaybackControls(player: ExoPlayer, visible: Boolean, hasQueue: 
                         applySpeed(player.playbackParameters.speed)
                     })
                 }
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (value in listOf(.25f, .5f, .75f, 1f, 1.25f, 1.5f, 2f, 3f, 4f)) {
-                        FilterChip(selected = speed == value, onClick = { applySpeed(value) }, enabled = canSetSpeed, label = { Text(value.toString().trimEnd('0').trimEnd('.') + "×") })
-                    }
+                val speedPresets = listOf(.25f, .5f, .75f, 1f, 1.25f, 1.5f, 2f, 3f, 4f)
+                LuminaPropertyDropdown("Speed preset", speedPresets.map { it.toString().trimEnd('0').trimEnd('.') + "×" },
+                    speedPresets.indexOf(speed), enabled = canSetSpeed, unselectedLabel = String.format(Locale.US, "%.2f×", speed)) {
+                    applySpeed(speedPresets[it])
                 }
                 LuminaRulerSlider(
                     value = scrubbed.coerceIn(.25f, 4f),
@@ -322,23 +322,22 @@ internal fun ProPlaybackControls(player: ExoPlayer, visible: Boolean, hasQueue: 
                     },
                     style = MaterialTheme.typography.bodySmall,
                 )
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = sleep == ProSleep.Off, onClick = { disarmSleep(false); showCustom = false }, label = { Text("Off") })
-                    for (minutes in listOf(15, 30, 45, 60)) {
-                        FilterChip(
-                            selected = sleep == ProSleep.Countdown && presetMinutes == minutes,
-                            onClick = { startSleep(ProSleep.Countdown, minutes); showCustom = false },
-                            label = { Text(minutes.toString() + " min") },
-                        )
+                val sleepPresets = listOf(15, 30, 45, 60)
+                val sleepLabels = listOf("Off") + sleepPresets.map { "$it min" } + listOf("End of video", "Custom")
+                val sleepSelection = when {
+                    showCustom -> sleepLabels.lastIndex
+                    sleep == ProSleep.Off -> 0
+                    sleep == ProSleep.EndOfVideo -> sleepLabels.lastIndex - 1
+                    else -> sleepPresets.indexOf(presetMinutes).let { if (it < 0) sleepLabels.lastIndex else it + 1 }
+                }
+                LuminaPropertyDropdown("Sleep timer preset", sleepLabels, sleepSelection,
+                    optionEnabled = { it != sleepLabels.lastIndex - 1 || canSleepAtEnd }) { index ->
+                    when (index) {
+                        0 -> { disarmSleep(false); showCustom = false }
+                        sleepLabels.lastIndex - 1 -> { startSleep(ProSleep.EndOfVideo); showCustom = false }
+                        sleepLabels.lastIndex -> { showCustom = !showCustom }
+                        else -> { startSleep(ProSleep.Countdown, sleepPresets[index - 1]); showCustom = false }
                     }
-                    FilterChip(
-                        selected = sleep == ProSleep.EndOfVideo,
-                        enabled = canSleepAtEnd,
-                        onClick = { startSleep(ProSleep.EndOfVideo); showCustom = false },
-                        label = { Text("End of video") },
-                    )
-                    FilterChip(selected = showCustom || (sleep == ProSleep.Countdown && presetMinutes !in listOf(15, 30, 45, 60)),
-                        onClick = { showCustom = !showCustom }, label = { Text("Custom") })
                 }
                 if (showCustom) {
                     OutlinedTextField(

@@ -65,11 +65,9 @@ internal fun LuminaOverlaySettings(
     onChange: (LuminaControlOptions) -> Unit,
 ) {
     Text("Player controls", style = MaterialTheme.typography.titleMedium)
-    Text("Auto-hide delay", style = MaterialTheme.typography.bodyMedium)
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(0, 2, 3, 5, 8, 12).forEach { n ->
-            FilterChip(options.hideSeconds == n, { onChange(options.copy(hideSeconds = n)) }, { Text(if (n == 0) "Never" else "$n s") })
-        }
+    val delays = listOf(0, 2, 3, 5, 8, 12)
+    LuminaPropertyDropdown("Auto-hide delay", delays.map { if (it == 0) "Never" else "$it s" }, delays.indexOf(options.hideSeconds)) {
+        onChange(options.copy(hideSeconds = delays[it]))
     }
     ControlSwitch("Tick marks on sliders", options.ticks) { onChange(options.copy(ticks = it)) }
     ControlSwitch("Compact transport", options.compact) { onChange(options.copy(compact = it)) }
@@ -89,27 +87,22 @@ internal fun LuminaOverlaySettings(
     LuminaRulerSlider(options.timeline.toFloat(), { onChange(options.copy(timeline = it.toInt())) }, valueRange = 1f..6f, steps = 4)
     Text("Timeline handle · ${options.thumb} dp")
     LuminaRulerSlider(options.thumb.toFloat(), { onChange(options.copy(thumb = it.toInt())) }, valueRange = 3f..9f, steps = 5)
-    Text("Player accent")
     val accentLabels = listOf("App theme", "Violet", "Ocean", "Amber", "Custom")
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        accentLabels.forEachIndexed { i, label ->
-            FilterChip((if (options.accent < 0) 4 else options.accent) == i, { onChange(options.copy(accent = if (i == 4) options.accent.takeIf { it < 0 } ?: 0xFF8FE3FF.toInt() else i)) }, { Text(label) })
-        }
+    LuminaPropertyDropdown("Player accent", accentLabels, if (options.accent < 0) 4 else options.accent) { i ->
+        onChange(options.copy(accent = if (i == 4) options.accent.takeIf { it < 0 } ?: 0xFF8FE3FF.toInt() else i))
     }
     if (options.accent < 0) LuminaColorEditor(options.accent) { onChange(options.copy(accent = it)) }
     var editTint by remember { mutableStateOf(false) }
     TextButton(onClick = { editTint = !editTint }) { Text(if (editTint) "Close overlay color" else "Overlay background color") }
     if (editTint) LuminaColorEditor(options.tint) { onChange(options.copy(tint = it)) }
     HorizontalDivider()
-    Text("Quick launch shortcut 1")
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        luminaQuickOptions.forEach { label ->
-            FilterChip(options.quick == label, { onChange(options.copy(quick = label, quick2 = if (options.quick2 == label) "Off" else options.quick2)) }, { Text(label) })
-        }
+    LuminaPropertyDropdown("Quick launch shortcut 1", luminaQuickOptions, luminaQuickOptions.indexOf(options.quick)) { i ->
+        val label = luminaQuickOptions[i]
+        onChange(options.copy(quick = label, quick2 = if (options.quick2 == label) "Off" else options.quick2))
     }
-    Text("Quick launch shortcut 2")
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        luminaQuickOptions.forEach { label -> FilterChip(options.quick2 == label, { onChange(options.copy(quick2 = label)) }, { Text(label) }, enabled = label == "Off" || label != options.quick) }
+    LuminaPropertyDropdown("Quick launch shortcut 2", luminaQuickOptions, luminaQuickOptions.indexOf(options.quick2),
+        optionEnabled = { luminaQuickOptions[it] == "Off" || luminaQuickOptions[it] != options.quick }) {
+        onChange(options.copy(quick2 = luminaQuickOptions[it]))
     }
     TextButton(onClick = { onChange(LuminaControlOptions(true, false, true, true, true, 3, false, popup = options.popup)) }) { Text("Reset player controls") }
 }
@@ -147,12 +140,11 @@ internal fun LuminaOverlayDialog(options: LuminaControlOptions, onChange: (Lumin
 internal fun LuminaPopupPreferences(style: LuminaPopupStyle, onChange: (LuminaPopupStyle) -> Unit) {
     Text("Player pop-up appearance", style = MaterialTheme.typography.titleMedium)
     Text("Applies to settings, subtitles, equalizer, audio tracks, rotation, playback tools and other player dialogs. Independent of the video controls.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Text("Appearance presets", style = MaterialTheme.typography.labelLarge)
     val presets = listOf("Default" to LuminaPopupStyle(), "Glass" to LuminaPopupStyle(58, 16, 18, 20, 0xFF171B1D.toInt()),
         "Cinema" to LuminaPopupStyle(80, 8, 55, 16, 0xFF101512.toInt()), "Solid" to LuminaPopupStyle(100, 0, 35, 12, 0),
         "Clear" to LuminaPopupStyle(20, 0, 45, 12, 0xFF101512.toInt()))
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        presets.forEach { (label, preset) -> FilterChip(style == preset, { onChange(preset) }, { Text(label) }) }
+    LuminaPropertyDropdown("Appearance presets", presets.map { it.first }, presets.indexOfFirst { it.second == style }) {
+        onChange(presets[it].second)
     }
     Text("Panel opacity · ${style.opacity}%")
     LuminaRulerSlider(style.opacity.toFloat(), { onChange(style.copy(opacity = it.toInt())) }, valueRange = 0f..100f)
@@ -163,14 +155,13 @@ internal fun LuminaPopupPreferences(style: LuminaPopupStyle, onChange: (LuminaPo
     LuminaRulerSlider(style.dim.toFloat(), { onChange(style.copy(dim = it.toInt())) }, valueRange = 0f..100f)
     Text("Panel corner radius · ${style.radius} dp")
     LuminaRulerSlider(style.radius.toFloat(), { onChange(style.copy(radius = it.toInt())) }, valueRange = 0f..32f)
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(style.tint == 0, { onChange(style.copy(tint = 0)) }, { Text("App theme") })
-        FilterChip(style.tint != 0, { onChange(style.copy(tint = if (style.tint == 0) 0xFF171B1D.toInt() else style.tint)) }, { Text("Custom color") })
+    LuminaPropertyDropdown("Panel background", listOf("App theme", "Custom color"), if (style.tint == 0) 0 else 1) {
+        onChange(style.copy(tint = if (it == 0) 0 else if (style.tint == 0) 0xFF171B1D.toInt() else style.tint))
     }
     if (style.tint != 0) LuminaColorEditor(style.tint) { onChange(style.copy(tint = it)) }
-    Text("Text and icon color", style = MaterialTheme.typography.labelLarge)
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("Auto", "Light", "Dark").forEach { mode -> FilterChip(style.foreground == mode, { onChange(style.copy(foreground = mode)) }, { Text(mode) }) }
+    val foregrounds = listOf("Auto", "Light", "Dark")
+    LuminaPropertyDropdown("Text and icon color", foregrounds, foregrounds.indexOf(style.foreground)) {
+        onChange(style.copy(foreground = foregrounds[it]))
     }
     Text("Auto adjusts to solid panel colors. For transparent panels choose a readable text color.", style = MaterialTheme.typography.bodySmall)
     var preview by remember { mutableStateOf(false) }
