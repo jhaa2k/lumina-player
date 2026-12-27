@@ -82,3 +82,6 @@ After updating `versionName` and incrementing `versionCode` in `app/build.gradle
 ## Installing
 
 The app requires Android 8.0 or newer. Use a release APK signed with the same key as an existing installation for an in-place update.
+
+### v0.7.2
+Cleaner mirrored volume and brightness indicators: flat tick marks, solid labels and an accent marker without outlined arcs, black backing strokes or marker borders. Swipe behavior, volume cap and boost boundary are unchanged.

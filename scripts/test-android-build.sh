@@ -4,7 +4,7 @@ set -euo pipefail
 if [[ "${IS_RELEASE:-false}" == true ]]; then
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
-  if [[ "${GITHUB_REF_TYPE:-}" == branch || "${GITHUB_REF_NAME:-}" == v0.7.1 ]]; then
+  if [[ "${GITHUB_REF_TYPE:-}" == branch || "${GITHUB_REF_NAME:-}" == v0.7.2 ]]; then
     curl --fail --silent --show-error --location --retry 3 \
       https://github.com/jhaa2k/lumina-player/releases/download/v0.6.2/lumina-player.apk \
       -o "$tmp/previous.apk"
