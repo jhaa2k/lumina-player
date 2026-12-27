@@ -18,9 +18,27 @@ import java.util.Locale
 
 @Composable
 internal fun LuminaAudioTracks(player: ExoPlayer, onClose: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     LuminaAlertDialog(onDismissRequest = onClose, title = { Text("Audio tracks") }, text = {
-        Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
-            LuminaTrackOptions(player, C.TRACK_TYPE_AUDIO, onClose)
+        Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            LuminaTrackOptions(player, C.TRACK_TYPE_AUDIO)
+            HorizontalDivider()
+            Text("Audio/video sync", style = MaterialTheme.typography.titleSmall)
+            Text("If sound drifts after seeking or switching tracks, restart decoding at the current position. This does not change the file or apply a manual audio delay.", style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick = {
+                val index = player.currentMediaItemIndex
+                val position = player.currentPosition.coerceAtLeast(0L)
+                val playing = player.playWhenReady
+                // Reprepare flushes the audio/video renderers while retaining the local item and queue.
+                player.stop()
+                player.seekTo(index, position)
+                player.prepare()
+                player.playWhenReady = playing
+                if (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
+                    android.util.Log.i("LuminaPlayback", "Audio/video resync requested")
+                onClose()
+            }, enabled = player.mediaItemCount > 0 && player.isCurrentMediaItemSeekable && player.playbackState == Player.STATE_READY,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Resync at current position") }
         }
     }, confirmButton = { TextButton(onClose) { Text("Done") } })
 }

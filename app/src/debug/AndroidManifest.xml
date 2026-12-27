@@ -3,4 +3,5 @@
     <instrumentation android:name=".LibraryFixtureInstrumentation"
         android:targetPackage="com.lumina.player"
         android:label="Lumina library test fixture" />
+    <instrumentation android:name=".SettingsBackupInstrumentation" android:targetPackage="com.lumina.player" android:label="Lumina settings backup test" />
 </manifest>

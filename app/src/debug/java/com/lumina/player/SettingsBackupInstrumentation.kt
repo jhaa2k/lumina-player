@@ -1,0 +1,83 @@
+package com.lumina.player
+
+import android.app.Activity
+import android.app.Instrumentation
+import android.os.Bundle
+import org.json.JSONObject
+
+/** Debug-only: exercises the actual Android SharedPreferences and settings JSON entry points. */
+class SettingsBackupInstrumentation : Instrumentation() {
+    override fun onCreate(arguments: Bundle?) {
+        super.onCreate(arguments)
+        start()
+    }
+
+    override fun onStart() {
+        val ctx = targetContext
+        val prefs = ctx.getSharedPreferences("lumina", 0)
+        val original = prefs.all.toMap()
+        val result = runCatching {
+            for ((i, order) in VideoOrder.entries.withIndex()) {
+                val descending = i % 2 == 0
+                val folder = i % luminaFolderSortLabels.size
+                check(prefs.edit().putString("library_sort", order.name)
+                    .putBoolean("library_sort_desc", descending).putInt("library_folder_sort", folder)
+                    .putInt("library_grid_columns", 4).putBoolean("library_compact", true)
+                    .putBoolean("library_sizes", false).putBoolean("library_duration", false)
+                    .putBoolean("library_resolution", true).putBoolean("library_duration_badge", false)
+                    .putBoolean("library_queue", false).putBoolean("library_resume_card", false).commit())
+                val exported = proExportSettings(ctx).toString(Charsets.UTF_8)
+                val data = JSONObject(exported).getJSONObject("settings").getJSONObject("player")
+                check(data.getString("library_sort") == order.name)
+                check(data.getBoolean("library_sort_desc") == descending)
+                check(data.getInt("library_folder_sort") == folder)
+                check(prefs.edit().putString("library_sort", "Name").putBoolean("library_sort_desc", !descending)
+                    .putInt("library_folder_sort", (folder + 1) % 5).putInt("library_grid_columns", 2)
+                    .putBoolean("library_compact", false).putBoolean("library_sizes", true)
+                    .putBoolean("library_duration", true).putBoolean("library_resolution", false)
+                    .putBoolean("library_duration_badge", true).putBoolean("library_queue", true)
+                    .putBoolean("library_resume_card", true).commit())
+                proApplySettings(ctx, proPreviewSettings(ctx, exported))
+                check(prefs.getString("library_sort", "") == order.name)
+                check(prefs.getBoolean("library_sort_desc", !descending) == descending)
+                check(prefs.getInt("library_folder_sort", -1) == folder)
+                check(prefs.getInt("library_grid_columns", 0) == 4)
+                check(prefs.getBoolean("library_compact", false))
+                check(!prefs.getBoolean("library_sizes", true) && !prefs.getBoolean("library_duration", true))
+                check(prefs.getBoolean("library_resolution", false) && !prefs.getBoolean("library_duration_badge", true))
+                check(!prefs.getBoolean("library_queue", true) && !prefs.getBoolean("library_resume_card", true))
+            }
+            val legacy = """{"format":"com.lumina.player.settings","version":1,"settings":{"player":{"library_sort":"Name"}}}"""
+            check(prefs.edit().putBoolean("library_sort_desc", false).putInt("library_folder_sort", 3).commit())
+            proApplySettings(ctx, proPreviewSettings(ctx, legacy))
+            check(prefs.getString("library_sort", "") == "Name")
+            check(!prefs.getBoolean("library_sort_desc", true) && prefs.getInt("library_folder_sort", -1) == 3)
+            check(prefs.edit().remove("library_sort_desc").commit())
+            check(!JSONObject(proExportSettings(ctx).toString(Charsets.UTF_8)).getJSONObject("settings")
+                .getJSONObject("player").getBoolean("library_sort_desc"))
+            check(runCatching { proPreviewSettings(ctx, legacy.replace("\"Name\"", "\"Invalid\"")) }.isFailure)
+            check(prefs.edit().putString("library_sort", "Recent").remove("library_sort_desc").commit())
+            val explicit = """{"format":"com.lumina.player.settings","version":1,"settings":{"player":{"library_sort":"Name","library_sort_desc":true}}}"""
+            proApplySettings(ctx, proPreviewSettings(ctx, explicit))
+            check(prefs.contains("library_sort_desc") && prefs.getBoolean("library_sort_desc", false))
+
+        }
+        // The disposable test app returns to its pre-test settings.
+        val editor = prefs.edit().clear()
+        original.forEach { (key, value) ->
+            when (value) {
+                is String -> editor.putString(key, value)
+                is Boolean -> editor.putBoolean(key, value)
+                is Int -> editor.putInt(key, value)
+                is Long -> editor.putLong(key, value)
+                is Float -> editor.putFloat(key, value)
+                is Set<*> -> editor.putStringSet(key, value.filterIsInstance<String>().toSet())
+                else -> Unit
+            }
+        }
+        val restored = editor.commit()
+        finish(if (result.isSuccess && restored) Activity.RESULT_OK else Activity.RESULT_CANCELED, Bundle().apply {
+            putString("stream", result.fold({ if (restored) "\nVerified 8 sort backup round trips, direction, folder sort, display options, legacy import and invalid value rejection\n" else "\nRestore failed\n" }, { "\n${it.stackTraceToString()}\n" }))
+        })
+    }
+}

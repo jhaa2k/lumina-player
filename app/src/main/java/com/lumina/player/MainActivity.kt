@@ -351,10 +351,6 @@ private fun App(external: Uri?, backgroundAudio: ProBackgroundAudio, appLock: Pr
     }
 }
 
-private enum class VideoOrder(val label: String) {
-    Recent("Date added"), Name("Name"), Longest("Duration"), Size("File size"), Modified("Last modified"), Resolution("Resolution"), Type("Format"), Path("Folder path")
-}
-
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun Library(mode: Int, recent: RecentVideo?, library: ProLibraryStore, backgroundAudio: ProBackgroundAudio, appLock: ProAppLockControls, setMode: (Int) -> Unit,
@@ -363,8 +359,8 @@ private fun Library(mode: Int, recent: RecentVideo?, library: ProLibraryStore, b
     val ctx = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val preferences = remember(ctx) { ctx.getSharedPreferences("lumina", 0) }
-    fun savedSort() = VideoOrder.entries.firstOrNull { it.name == preferences.getString("library_sort", "Recent") } ?: VideoOrder.Recent
-    fun defaultReverse(sort: VideoOrder) = sort != VideoOrder.Name && sort != VideoOrder.Type && sort != VideoOrder.Path
+    fun savedSort() = luminaVideoOrder(preferences.getString("library_sort", "Recent"))
+    fun defaultReverse(sort: VideoOrder) = sort.defaultDescending
     var videos by remember { mutableStateOf(emptyList<Video>()) }
     var access by remember { mutableStateOf(videoAccess(ctx)) }
     val granted = access != VideoAccess.None
@@ -664,7 +660,18 @@ private fun Library(mode: Int, recent: RecentVideo?, library: ProLibraryStore, b
             onAppearance()
             grid = preferences.getBoolean("library_grid", false)
             val newSort = savedSort()
-            if (orderName != newSort.name) changeOrder(newSort)
+            // Import/Settings already wrote the selected preference; never overwrite its direction.
+            orderName = newSort.name
+            descending = preferences.getBoolean("library_sort_desc", newSort.defaultDescending)
+            folderOrder = preferences.getInt("library_folder_sort", 0).coerceIn(luminaFolderSortLabels.indices)
+            gridColumns = preferences.getInt("library_grid_columns", 2).coerceIn(2, 4)
+            compact = preferences.getBoolean("library_compact", false)
+            showSizes = preferences.getBoolean("library_sizes", true)
+            showDuration = preferences.getBoolean("library_duration", true)
+            showQuality = preferences.getBoolean("library_resolution", false)
+            durationBadges = preferences.getBoolean("library_duration_badge", true)
+            queueFromFolder = preferences.getBoolean("library_queue", true)
+            showResume = preferences.getBoolean("library_resume_card", true)
             showFolderLabels = preferences.getBoolean("library_show_folder", true)
             thumbnails = preferences.getBoolean("library_thumbnails", true)
         },
@@ -798,7 +805,7 @@ private fun Library(mode: Int, recent: RecentVideo?, library: ProLibraryStore, b
         onDismiss = { sheet = null }) {
         when (sheet) {
             "sort" -> if (folderPage) {
-                LibraryPicks("Sort folders by", listOf("Name A–Z", "Name Z–A", "Most videos", "Newest video", "Largest folders"), folderOrder) {
+                LibraryPicks("Sort folders by", luminaFolderSortLabels, folderOrder) {
                     folderOrder = it; preferences.edit().putInt("library_folder_sort", it).apply()
                 }
             } else {
@@ -910,7 +917,7 @@ private fun Library(mode: Int, recent: RecentVideo?, library: ProLibraryStore, b
 private fun LibrarySheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+        Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, modifier = Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
                 ActionMark(Mark.Close, "Close $title", MaterialTheme.colorScheme.onSurface, onDismiss)

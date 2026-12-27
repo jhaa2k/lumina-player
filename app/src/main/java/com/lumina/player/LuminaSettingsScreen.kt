@@ -8,8 +8,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -128,11 +126,28 @@ internal fun LuminaSettingsScreen(
                         }
                         LuminaPage.Library -> LuminaSection {
                             LuminaChoices("Layout", listOf("List", "Grid"), if (grid) 1 else 0) { setGrid(it == 1) }
-                            val sorts = listOf("Recent", "Name", "Longest")
-                            LuminaChoices("Default sort", listOf("Newest", "A to Z", "Longest"),
-                                sorts.indexOf(prefs.getString("library_sort", "Recent")).coerceAtLeast(0)) { string("library_sort", sorts[it]) }
+                            if (grid) LuminaChoices("Grid columns", listOf("2", "3", "4"),
+                                prefs.getInt("library_grid_columns", 2).coerceIn(2, 4) - 2) { number("library_grid_columns", it + 2) }
+                            val order = luminaVideoOrder(prefs.getString("library_sort", "Recent"))
+                            LuminaChoices("Sort videos by", VideoOrder.entries.map { it.label }, order.ordinal) {
+                                val chosen = VideoOrder.entries[it]
+                                prefs.edit().putString("library_sort", chosen.name)
+                                    .putBoolean("library_sort_desc", chosen.defaultDescending).apply()
+                                refresh()
+                            }
+                            LuminaChoices("Direction", listOf("Ascending", "Descending"),
+                                if (prefs.getBoolean("library_sort_desc", order.defaultDescending)) 1 else 0) { flag("library_sort_desc", it == 1) }
+                            LuminaChoices("Sort folders by", luminaFolderSortLabels,
+                                prefs.getInt("library_folder_sort", 0).coerceIn(luminaFolderSortLabels.indices)) { number("library_folder_sort", it) }
+                            LuminaToggle("Compact cards", prefs.getBoolean("library_compact", false)) { flag("library_compact", it) }
                             LuminaToggle("Show folder under file names", prefs.getBoolean("library_show_folder", true)) { flag("library_show_folder", it) }
                             LuminaToggle("Show file thumbnails", prefs.getBoolean("library_thumbnails", true)) { flag("library_thumbnails", it) }
+                            LuminaToggle("File sizes", prefs.getBoolean("library_sizes", true)) { flag("library_sizes", it) }
+                            LuminaToggle("Duration in details", prefs.getBoolean("library_duration", true)) { flag("library_duration", it) }
+                            LuminaToggle("Resolution in details", prefs.getBoolean("library_resolution", false)) { flag("library_resolution", it) }
+                            LuminaToggle("Duration on thumbnails", prefs.getBoolean("library_duration_badge", true)) { flag("library_duration_badge", it) }
+                            LuminaToggle("Queue folder when opening a video", prefs.getBoolean("library_queue", true)) { flag("library_queue", it) }
+                            LuminaToggle("Continue watching card", prefs.getBoolean("library_resume_card", true)) { flag("library_resume_card", it) }
                             LuminaSettingAction("Manage folders", onClick = onFolders)
                             if (canScan) LuminaSettingAction("Rescan device videos", onClick = onScan)
                         }
@@ -225,9 +240,9 @@ private fun LuminaCategoryTile(entry: LuminaPage, modifier: Modifier, onOpen: ()
 @Composable
 private fun LuminaChoices(title: String, labels: List<String>, selected: Int, choose: (Int) -> Unit) {
     Text(title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleSmall)
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         labels.forEachIndexed { index, label ->
-            FilterChip(selected == index, { choose(index) }, { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.heightIn(min = 40.dp), colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primaryContainer, selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer))
+            FilterChip(selected == index, { choose(index) }, { Text(label) }, modifier = Modifier.heightIn(min = 48.dp), colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primaryContainer, selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer))
         }
     }
 }

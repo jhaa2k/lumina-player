@@ -23,7 +23,7 @@ import org.json.JSONTokener
 private const val ProSettingsMaxBytes = 2 * 1024 * 1024
 private const val ProSettingsFormat = "com.lumina.player.settings"
 
-private data class ProSetting(
+internal data class ProSetting(
     val key: String,
     val label: String,
     val default: Any,
@@ -39,14 +39,14 @@ private fun number(key: String, label: String, default: Int, range: IntRange) =
 private fun choice(key: String, label: String, default: String, vararg others: String) =
     ProSetting(key, label, default) { it is String && (it == default || it in others) }
 
-private data class ProSettingsGroup(
+internal data class ProSettingsGroup(
     val id: String,
     val prefFile: String,
     val settings: List<ProSetting>,
 )
 
 // This is the entire export surface. Never enumerate arbitrary preference keys.
-private val proBackupGroups = listOf(
+internal val proBackupGroups = listOf(
     ProSettingsGroup("player", "lumina", listOf(
         number("theme", "Appearance", 0, 0..3),
         choice("ui_motion", "UI transitions", "Smooth", "Fast", "Off"),
@@ -78,7 +78,16 @@ private val proBackupGroups = listOf(
         flag("overlay_skip", "Skip buttons", true), flag("overlay_remaining", "Remaining time", false), flag("overlay_title", "Video title", true),
         choice("overlay_quick", "Quick shortcut 1", "Off", *luminaQuickOptions.filter { it != "Off" }.toTypedArray()),
         choice("overlay_quick2", "Quick shortcut 2", "Off", *luminaQuickOptions.filter { it != "Off" }.toTypedArray()),
-        choice("library_sort", "Library sort", "Recent", "Name", "Longest"),
+        choice("library_sort", "Library sort", VideoOrder.Recent.name, *VideoOrder.entries.filter { it != VideoOrder.Recent }.map { it.name }.toTypedArray()),
+        flag("library_sort_desc", "Descending sort", true),
+        number("library_folder_sort", "Folder sort", 0, luminaFolderSortLabels.indices),
+        flag("library_compact", "Compact cards", false),
+        flag("library_sizes", "File sizes", true),
+        flag("library_duration", "Duration in details", true),
+        flag("library_resolution", "Resolution in details", false),
+        flag("library_duration_badge", "Duration on thumbnails", true),
+        flag("library_queue", "Queue folder", true),
+        flag("library_resume_card", "Continue watching card", true),
         flag("library_show_folder", "Show folder names", true),
         flag("library_thumbnails", "Show thumbnails", true),
         flag("library_grid", "Thumbnail grid", false),
@@ -120,21 +129,28 @@ private val proBackupGroups = listOf(
 
 private class ProSettingsProblem(message: String) : Exception(message)
 
-private data class ProSettingChange(val group: ProSettingsGroup, val key: ProSetting, val old: Any, val value: Any)
-private data class ProSettingsPlan(val changes: List<ProSettingChange>, val ignored: Int = 0, val reset: Boolean = false)
+internal data class ProSettingChange(val group: ProSettingsGroup, val key: ProSetting, val old: Any, val value: Any, val hadValue: Boolean = true)
+internal data class ProSettingsPlan(val changes: List<ProSettingChange>, val ignored: Int = 0, val reset: Boolean = false)
 
 private fun proCurrentSetting(context: Context, group: ProSettingsGroup, key: ProSetting): Any {
     val prefs = context.getSharedPreferences(group.prefFile, Context.MODE_PRIVATE)
     val value = when (val default = key.default) {
-        is Boolean -> runCatching { prefs.getBoolean(key.key, default) }.getOrDefault(default)
+        is Boolean -> {
+            val fallback = if (key.key == "library_sort_desc") {
+                luminaVideoOrder(runCatching { prefs.getString("library_sort", "Recent") }.getOrNull()).defaultDescending
+            } else default
+            runCatching { prefs.getBoolean(key.key, fallback) }.getOrDefault(fallback)
+        }
         is Int -> runCatching { prefs.getInt(key.key, default) }.getOrDefault(default)
         is String -> runCatching { prefs.getString(key.key, default) ?: default }.getOrDefault(default)
         else -> error("Invalid backup definition")
     }
-    return if (key.allowed(value)) value else key.default
+    return proBackupValue(key, value)
 }
 
-private fun proExportSettings(context: Context): ByteArray {
+internal fun proBackupValue(key: ProSetting, value: Any): Any = if (key.allowed(value)) value else key.default
+
+internal fun proExportSettings(context: Context): ByteArray {
     val groups = JSONObject()
     for (group in proBackupGroups) {
         val data = JSONObject()
@@ -160,7 +176,7 @@ private fun proReadSettingsCapped(input: InputStream): String {
         .toString().removePrefix("\uFEFF")
 }
 
-private fun proPreviewSettings(context: Context, json: String): ProSettingsPlan {
+internal fun proPreviewSettings(context: Context, json: String): ProSettingsPlan {
     val parser = JSONTokener(json)
     val root = try {
         parser.nextValue() as? JSONObject
@@ -181,7 +197,11 @@ private fun proPreviewSettings(context: Context, json: String): ProSettingsPlan 
             val value = values.get(key.key)
             if (!key.allowed(value)) throw ProSettingsProblem("Invalid value for ${key.label}.")
             val old = proCurrentSetting(context, group, key)
-            if (old != value) changes += ProSettingChange(group, key, old, value)
+            val hadValue = context.getSharedPreferences(group.prefFile, Context.MODE_PRIVATE).contains(key.key)
+            // An absent direction inherits the sort's default, so persist an explicit imported
+            // direction even if it equals the old default before changing the sort.
+            if (old != value || (key.key == "library_sort_desc" && !hadValue))
+                changes += ProSettingChange(group, key, old, value, hadValue)
         }
     }
     if (found == 0) throw ProSettingsProblem("No supported settings were found in this backup.")
@@ -190,17 +210,21 @@ private fun proPreviewSettings(context: Context, json: String): ProSettingsPlan 
 
 private fun proPreviewReset(context: Context): ProSettingsPlan = ProSettingsPlan(
     proBackupGroups.flatMap { group ->
-        group.settings.map { ProSettingChange(group, it, proCurrentSetting(context, group, it), it.default) }
+        group.settings.map { ProSettingChange(group, it, proCurrentSetting(context, group, it), it.default,
+            context.getSharedPreferences(group.prefFile, Context.MODE_PRIVATE).contains(it.key)) }
     }.filter { it.old != it.value }, reset = true,
 )
 
-private fun proApplySettings(context: Context, plan: ProSettingsPlan) {
+internal fun proApplySettings(context: Context, plan: ProSettingsPlan) {
     fun write(group: ProSettingsGroup, changes: List<ProSettingChange>, restore: Boolean): Boolean {
         val edit = context.getSharedPreferences(group.prefFile, Context.MODE_PRIVATE).edit()
-        for (change in changes) when (val value = if (restore) change.old else change.value) {
-            is Int -> edit.putInt(change.key.key, value)
-            is Boolean -> edit.putBoolean(change.key.key, value)
-            is String -> edit.putString(change.key.key, value)
+        for (change in changes) {
+            if (restore && !change.hadValue) { edit.remove(change.key.key); continue }
+            when (val value = if (restore) change.old else change.value) {
+                is Int -> edit.putInt(change.key.key, value)
+                is Boolean -> edit.putBoolean(change.key.key, value)
+                is String -> edit.putString(change.key.key, value)
+            }
         }
         return edit.commit()
     }
@@ -216,6 +240,9 @@ private fun proApplySettings(context: Context, plan: ProSettingsPlan) {
 }
 
 private fun proDisplayValue(key: ProSetting, value: Any): String = when {
+    key.key == "library_sort" -> luminaVideoOrder(value as String).label
+    key.key == "library_folder_sort" -> luminaFolderSortLabels[value as Int]
+    key.key == "library_sort_desc" -> if (value == true) "Descending" else "Ascending"
     key.key == "theme" -> listOf("System", "Light", "Dark", "AMOLED")[value as Int]
     key.key == "pro_resume_mode" -> when (value) { "Last" -> "Last position"; "Start" -> "Start over"; else -> "Ask" }
     key.key == "buffer" -> (value as String).lowercase().replaceFirstChar { it.uppercase() }
@@ -301,7 +328,7 @@ fun ProSettingsDialog(onDismiss: () -> Unit, onApplied: () -> Unit = {}) {
             title = { Text("Settings backup & reset") },
             text = {
                 Column(Modifier.heightIn(max = 350.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Back up appearance, playback, and subtitle preferences. Video files, history, playlists, URLs and credentials are never included.")
+                    Text("Back up appearance, playback, library sorting and display, equalizer and subtitle preferences. Video files, imported font files, history, playlists, URLs and credentials are never included.")
                     OutlinedButton(enabled = !busy, onClick = { save.launch("Lumina-settings.json") }) { Text("Export settings") }
                     OutlinedButton(enabled = !busy, onClick = { open.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }) { Text("Import settings") }
                     TextButton(enabled = !busy, onClick = { preview = proPreviewReset(context); message = null }) { Text("Reset preferences") }

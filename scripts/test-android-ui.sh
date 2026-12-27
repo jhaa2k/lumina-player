@@ -17,6 +17,8 @@ adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 0
 adb shell svc wifi disable
 adb shell svc data disable
+adb shell am instrument -w com.lumina.player/.SettingsBackupInstrumentation | tee "$fixture/backup.log"
+grep -F 'Verified 8 sort backup round trips' "$fixture/backup.log"
 adb shell run-as com.lumina.player mkdir -p files
 for shape in landscape portrait; do
   adb shell run-as com.lumina.player sh -c "'cat > files/$shape.mp4'" < "$fixture/$shape.mp4"
@@ -233,7 +235,9 @@ tap_label 'Audio tracks'
 read -r audio_x audio_y <<< "$(find_label 'Audio tracks')"
 [[ "$audio_y" -gt "$(( h / 2 ))" ]]
 adb exec-out screencap -p > dist/screenshots/12-audio-panel-portrait.png
-adb shell input keyevent 4
+tap_label 'Resync at current position'
+wait_log 'Audio/video resync requested'
+find_label 'Play'
 tap_label 'Playback options'
 tap_label 'Customize controls'
 find_label 'Tick marks on sliders'

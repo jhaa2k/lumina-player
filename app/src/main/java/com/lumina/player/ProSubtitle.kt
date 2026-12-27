@@ -81,7 +81,13 @@ import java.security.MessageDigest
 import kotlin.math.roundToInt
 
 private const val PRO_SUBTITLE_MAX_BYTES = 4 * 1024 * 1024
-private const val PRO_SUBTITLE_MAX_OFFSET = 60_000
+internal const val PRO_SUBTITLE_MAX_OFFSET = 60_000
+internal val luminaSubtitleSyncRanges = listOf(2_000, 10_000, PRO_SUBTITLE_MAX_OFFSET)
+internal fun luminaSubtitleRange(offset: Int, preferred: Int): Int =
+    luminaSubtitleSyncRanges.firstOrNull { it >= kotlin.math.abs(offset.coerceIn(-PRO_SUBTITLE_MAX_OFFSET, PRO_SUBTITLE_MAX_OFFSET)) && it >= preferred }
+        ?: PRO_SUBTITLE_MAX_OFFSET
+internal fun luminaSubtitleStep(range: Int): Int = when (range) { 2_000 -> 25; 10_000 -> 50; else -> 250 }
+
 private val proSubtitleEncodings = listOf("Auto", "UTF-8", "UTF-16LE", "UTF-16BE", "windows-1252", "ISO-8859-1", "Shift_JIS", "GB18030")
 private val proSubtitleFonts = listOf("System", "Serif", "Mono", "Condensed", "Rounded", "Custom")
 private val proSubtitleColors = listOf("White", "Yellow", "Mint", "Cyan", "Custom")
@@ -164,6 +170,7 @@ private fun proSubtitleMediaKey(mediaUri: Uri?): String? {
         .joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProSubtitleControls(
     player: ExoPlayer,
@@ -190,6 +197,7 @@ fun ProSubtitleControls(
     var documentEncoding by remember(player) { mutableStateOf("Auto") }
     var delayMs by remember(player) { mutableIntStateOf(0) }
     var delayInput by remember(player) { mutableStateOf("0") }
+    var syncRange by remember(player) { mutableIntStateOf(2_000) }
     var pending by remember(player) { mutableStateOf<ProSubtitleLoad?>(null) }
     var loadIssue by remember(player) { mutableStateOf<String?>(null) }
     var persistIssue by remember(player) { mutableStateOf(false) }
@@ -206,6 +214,7 @@ fun ProSubtitleControls(
     fun setDelay(value: Int) {
         delayMs = value.coerceIn(-PRO_SUBTITLE_MAX_OFFSET, PRO_SUBTITLE_MAX_OFFSET)
         delayInput = delayMs.toString()
+        syncRange = luminaSubtitleRange(delayMs, syncRange)
         rememberDocument()
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -237,6 +246,7 @@ fun ProSubtitleControls(
             encoding = job.charset
             documentEncoding = job.charset
             delayMs = job.delay
+            syncRange = luminaSubtitleRange(delayMs, 2_000)
             delayInput = delayMs.toString()
             loadIssue = null
             rememberDocument()
@@ -346,6 +356,7 @@ fun ProSubtitleControls(
                     candidate = null
                     pending = null
                     delayMs = 0
+                    syncRange = 2_000
                     delayInput = "0"
                     persistIssue = false
                     loadIssue = null
@@ -362,16 +373,29 @@ fun ProSubtitleControls(
                     encoding = selected
                     if (chosen != null) pending = ProSubtitleLoad(chosen, selected, delayMs)
                 }
-                Text("Sync offset · positive shows captions later")
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(enabled = active, onClick = { setDelay(delayMs - 50) }) { Text("−50 ms") }
-                    TextButton(enabled = active, onClick = { setDelay(delayMs + 50) }) { Text("+50 ms") }
-                    TextButton(enabled = active, onClick = { setDelay(0) }) { Text("Reset") }
+                Text("Subtitle timing", style = MaterialTheme.typography.titleSmall)
+                if (!active) Text("Choose an external subtitle to adjust its timing. Embedded tracks keep their original timing.", style = MaterialTheme.typography.bodySmall)
+                Text("Offset: ${if (delayMs > 0) "+" else ""}${delayMs} ms · positive shows captions later", style = MaterialTheme.typography.bodyMedium)
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    for (amount in listOf(-250, -50, 50, 250)) {
+                        TextButton(enabled = active, onClick = { setDelay(delayMs + amount) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text(if (amount < 0) "−${-amount} ms" else "+$amount ms")
+                        }
+                    }
+                    TextButton(enabled = active, onClick = { setDelay(0); syncRange = 2_000 }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Reset sync") }
+                }
+                Text("Adjustment range", style = MaterialTheme.typography.labelLarge)
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    luminaSubtitleSyncRanges.forEach { range ->
+                        FilterChip(selected = syncRange == range, onClick = { syncRange = range },
+                            enabled = active && kotlin.math.abs(delayMs) <= range, label = { Text("±${range / 1000}s") },
+                            modifier = Modifier.heightIn(min = 48.dp))
+                    }
                 }
                 LuminaRulerSlider(
-                    value = delayMs.coerceIn(-10_000, 10_000).toFloat(),
-                    onValueChange = { setDelay((it / 50).roundToInt() * 50) },
-                    valueRange = -10_000f..10_000f, enabled = active,
+                    value = delayMs.toFloat(),
+                    onValueChange = { val step = luminaSubtitleStep(syncRange); setDelay((it / step).roundToInt() * step) },
+                    valueRange = -syncRange.toFloat()..syncRange.toFloat(), enabled = active,
                 )
                 val invalidOffset = delayInput.toIntOrNull()?.let { it !in -PRO_SUBTITLE_MAX_OFFSET..PRO_SUBTITLE_MAX_OFFSET } ?: true
                 OutlinedTextField(
@@ -398,18 +422,19 @@ fun ProSubtitleControls(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProSubtitleOptions(label: String, value: String, options: List<String>, onSelect: (String) -> Unit) {
     Text(label, style = MaterialTheme.typography.labelLarge)
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        options.forEach { option -> FilterChip(value == option, { onSelect(option) }, { Text(option) }) }
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        options.forEach { option -> FilterChip(value == option, { onSelect(option) }, { Text(option) }, modifier = Modifier.heightIn(min = 48.dp)) }
     }
 }
 
 @Composable
 private fun ProSubtitleSwitch(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label)
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(label, Modifier.weight(1f))
         Switch(checked = value, onCheckedChange = onChange)
     }
 }

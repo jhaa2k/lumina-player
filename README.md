@@ -85,3 +85,9 @@ The app requires Android 8.0 or newer. Use a release APK signed with the same ke
 
 ### v0.7.2
 Cleaner mirrored volume and brightness indicators: flat tick marks, solid labels and an accent marker without outlined arcs, black backing strokes or marker borders. Swipe behavior, volume cap and boost boundary are unchanged.
+
+### v0.7.3
+- Consistent eight video sort modes, direction, folder sort, grid columns and display controls in library/Settings. Settings JSON preserves these values; older omitted keys stay unchanged. Imported subtitle font files and private data are excluded.
+- Wrapping controls for smaller screens, larger fonts and landscape; selected panels retain full readable labels and 48dp minimum targets.
+- External subtitles: precise ±50/250ms, selectable ±2/10/60s range, exact millisecond input and reset. Audio/video resync reinitializes the decoders at the current position, preserves play/pause, and does not modify files. Manual signed audio offsets and embedded subtitle offsets remain unsupported.
+- Flat edge dial styling and Aurora palette retained. Offline-only. CI exercises backup round trips on Android 11, playback and upgrade tests.

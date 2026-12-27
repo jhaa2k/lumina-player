@@ -108,6 +108,7 @@ private fun popupColors(style: LuminaPopupStyle): ColorScheme {
         outlineVariant = ink.copy(alpha = .22f))
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LuminaAlertDialog(
     onDismissRequest: () -> Unit,
@@ -136,9 +137,9 @@ internal fun LuminaAlertDialog(
                     ProvideTextStyle(MaterialTheme.typography.bodyMedium) { text() }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp),
+            FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically) {
+                verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 dismissButton?.invoke()
                 confirmButton()
             }
@@ -168,7 +169,11 @@ internal fun LuminaPopupPanel(
                 contentAlignment = placement,
             ) {
                 val panelHeight = if (side || style == null) maxHeight.coerceAtMost(700.dp) else (maxHeight * .72f).coerceAtMost(620.dp)
-                val panelWidth = if (side && style != null) (maxWidth * .53f).coerceIn(232.dp, 360.dp) else 600.dp
+                val largeText = LocalDensity.current.fontScale > 1.25f
+                val panelWidth = if (side && style != null) {
+                    (maxWidth * (if (largeText) .62f else .53f))
+                        .coerceIn(232.dp, if (largeText) 440.dp else 360.dp).coerceAtMost(maxWidth)
+                } else 600.dp.coerceAtMost(maxWidth)
                 val tint = if (style == null) colors.surface else popupBackground(style).copy(alpha = style.opacity / 100f)
                 Surface(
                     Modifier.widthIn(max = panelWidth).fillMaxWidth().heightIn(max = panelHeight).luminaEnter(Unit),
@@ -297,13 +302,13 @@ internal fun LuminaPanelTile(
         border = BorderStroke(1.dp, if (emphasized) colors.primary else ink.copy(alpha = .14f)),
     ) {
         Column(
-            Modifier.height(luminaTileHeight()).then(action).padding(horizontal = 6.dp, vertical = 5.dp),
+            Modifier.heightIn(min = luminaTileHeight()).then(action).padding(horizontal = 6.dp, vertical = 5.dp),
             verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             LuminaMark(mark, if (emphasized) colors.primary else ink, Modifier.size(20.dp))
             Spacer(Modifier.height(4.dp))
-            Text(label, color = ink, style = MaterialTheme.typography.labelMedium, maxLines = 2,
-                textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
+            Text(label, color = ink, style = MaterialTheme.typography.labelMedium,
+                textAlign = TextAlign.Center)
         }
     }
 }
@@ -331,21 +336,23 @@ internal fun luminaPanelRowSizes(count: Int, maxColumns: Int): List<Int> {
     return List(rows) { index -> base + if (index < extra) 1 else 0 }
 }
 
+internal fun luminaPanelColumns(widthDp: Float, fontScale: Float): Int =
+    ((widthDp + 6f) / (99f * fontScale.coerceAtLeast(1f) + 6f)).toInt().coerceIn(1, 4)
+
 @Composable
 internal fun LuminaPanelGrid(options: List<LuminaPanelOption>, modifier: Modifier = Modifier) {
     if (options.isEmpty()) return
     val fontScale = LocalConfiguration.current.fontScale
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val minWidth = if (fontScale > 1.3f) 132f else 99f
-        val columns = ((maxWidth.value + 6f) / (minWidth + 6f)).toInt().coerceIn(1, 4)
+        val columns = luminaPanelColumns(maxWidth.value, fontScale)
         val rows = luminaPanelRowSizes(options.size, columns)
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             var offset = 0
             for (size in rows) {
                 val items = options.subList(offset, offset + size)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (item in items) LuminaPanelTile(item.mark, item.label, item.enabled, item.selected,
-                        modifier = Modifier.weight(1f), onClick = item.action)
+                        modifier = Modifier.weight(1f).fillMaxHeight(), onClick = item.action)
                 }
                 offset += size
             }
