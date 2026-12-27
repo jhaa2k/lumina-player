@@ -7,14 +7,27 @@ import org.json.JSONObject
 
 /** Debug-only: exercises the actual Android SharedPreferences and settings JSON entry points. */
 class SettingsBackupInstrumentation : Instrumentation() {
+    private var fixtureMode: String? = null
+    private var fixtureAccent: String? = null
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
+        fixtureMode = arguments?.getString("themeFixture")
+        fixtureAccent = arguments?.getString("themeAccent")
         start()
     }
 
     override fun onStart() {
         val ctx = targetContext
         val prefs = ctx.getSharedPreferences("lumina", 0)
+        fixtureMode?.let { mode ->
+            val applied = prefs.edit().putInt("theme", mode.toInt()).putInt("appearance_accent", fixtureAccent?.toInt() ?: 0)
+                .putInt("overlay_accent", 3).putInt("overlay_tint", 0xFF8A2200.toInt())
+                .putInt("popup_tint", 0xFF007700.toInt()).putString("popup_foreground", "Dark")
+                .putBoolean("overlay_contrast", false).remove("appearance_follow_player").putInt("overlay_seconds", 0).commit()
+            check(applied)
+            finish(Activity.RESULT_OK, Bundle().apply { putString("stream", "Theme fixture ready: $mode") })
+            return
+        }
         val original = prefs.all.toMap()
         val result = runCatching {
             for ((i, order) in VideoOrder.entries.withIndex()) {

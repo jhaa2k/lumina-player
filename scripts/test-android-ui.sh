@@ -168,6 +168,7 @@ print(f"{shot} uses #{rgb}")
 PY
 }
 check_library_theme Dark 0b0d18
+check_library_theme AMOLED 000000
 check_library_theme Light f3f5fc
 tap_label 'Lumina-QA'
 find_label 'library-portrait.mp4'
@@ -308,8 +309,8 @@ find_label 'Tick marks on sliders'
 if node_center 'Seek timeline' >/dev/null 2>&1; then echo 'Transport was exposed behind the modal' >&2; exit 1; fi
 echo 'Verified: Player transport is not exposed behind Customize player'
 tap_label 'Pop-ups'
-find_label 'Panel opacity · 92%'
-find_label 'Video backdrop blur · 0 dp'
+find_label 'Panel opacity (%)'
+find_label 'Video backdrop blur (dp)'
 adb exec-out screencap -p > dist/screenshots/05-popup-controls.png
 tap_label 'Done'
 find_label 'Seek timeline'
@@ -344,3 +345,32 @@ read -r audio_x audio_y <<< "$(find_label 'Audio tracks')"
 adb exec-out screencap -p > dist/screenshots/13-audio-panel-landscape.png
 adb shell input keyevent 4
 find_label 'Seek timeline'
+
+
+# Real Player and dialog must consume the identical resolved app accent for all four modes,
+# even with incompatible legacy custom colors still stored. No user files are modified.
+for spec in '0 0 System' '1 2 Light' '2 1 Dark' '3 -49023 AMOLED'; do
+  read -r mode accent label <<< "$spec"
+  adb shell am force-stop com.lumina.player
+  adb shell am instrument -w -e themeFixture "$mode" -e themeAccent "$accent" com.lumina.player/.SettingsBackupInstrumentation | grep -F "Theme fixture ready: $mode"
+  adb logcat -c
+  start_intent -a android.intent.action.VIEW -t video/mp4 -d 'file:///data/user/0/com.lumina.player/files/portrait.mp4'
+  wait_log 'Playback ready'
+  wait_log "Theme player mode=$mode follow=true"
+  # Controls remain visible; open the actual menu without a timing race.
+  find_label 'Playback options'
+  adb exec-out screencap -p > "dist/screenshots/16-player-theme-$label.png"
+  tap_label 'Playback options'
+  find_label 'Playback options panel'
+  wait_log "Theme popup mode=$mode follow=true"
+  adb exec-out screencap -p > "dist/screenshots/17-popup-theme-$label.png"
+  python3 - "$mode" "$fixture/playback.log" <<'PYTHEME'
+import re,sys
+mode,filename=sys.argv[1:]
+log=open(filename).read()
+p=re.findall(r"Theme player mode="+mode+r" follow=true app=(-?\d+) chrome=(-?\d+)",log)
+q=re.findall(r"Theme popup mode="+mode+r" follow=true app=(-?\d+) popup=(-?\d+)",log)
+assert p and q and p[-1][0]==p[-1][1]==q[-1][0]==q[-1][1], (p,q)
+print("Verified: identical app, player and popup accent for mode",mode)
+PYTHEME
+done

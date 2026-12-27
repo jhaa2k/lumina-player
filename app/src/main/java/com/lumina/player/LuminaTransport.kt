@@ -65,7 +65,7 @@ internal fun LuminaTransport(
     showBuffered: Boolean = true,
     onScrubbingChanged: (Boolean) -> Unit = {},
     opacity: Float = .8f,
-    tint: Color = Color(0xFF171B1D), radius: Int = 32,
+    tint: Color = Color(0xFF171B1D), chrome: LuminaOverlayPalette? = null, radius: Int = 32,
     remaining: Boolean = false, onToggleTime: () -> Unit = {}, lineDp: Int = 2, thumbDp: Int = 4,
     mediaUri: Uri? = null, seekPreviewEnabled: Boolean = true,
 ) {
@@ -142,13 +142,12 @@ internal fun LuminaTransport(
         return true
     }
     val interval = skipSeconds.coerceIn(1, 120) * 1000L
-    val scrim = Color.Black.copy(alpha = if (highContrast) .96f else opacity.coerceAtLeast(.76f))
-    val palette = luminaOverlayPalette(if (highContrast) Color.Black else tint, opacity, accent)
+    val palette = chrome ?: luminaOverlayPalette(if (highContrast) Color.Black else tint, if (highContrast) .96f else opacity, accent)
     val pill = palette.fill
     val shape = RoundedCornerShape(radius.dp)
     val foreground = palette.ink
     val centerAccent = palette.accent
-    val timelineAccent = luminaReadableAccent(accent, Color.Black)
+    val timelineAccent = centerAccent
     Box(modifier.fillMaxSize()) {
         Row(
             Modifier.align(Alignment.Center)
@@ -181,7 +180,6 @@ internal fun LuminaTransport(
         }
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, scrim, scrim)))
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
                 .padding(horizontal = if (compact) 14.dp else 22.dp, vertical = if (compact) 2.dp else 6.dp),
         ) {
@@ -198,7 +196,7 @@ internal fun LuminaTransport(
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         if (seekPreviewEnabled) {
                             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9)
-                                .clip(RoundedCornerShape(9.dp)).background(Color.Black.copy(alpha = .55f)),
+                                .clip(RoundedCornerShape(9.dp)).background(pill.copy(alpha = 1f)),
                                 contentAlignment = Alignment.Center) {
                                 val frame = previewFrame
                                 if (frame != null) {
@@ -206,7 +204,7 @@ internal fun LuminaTransport(
                                     Image(frame.asImageBitmap(), contentDescription = "Seek frame preview",
                                         modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                                 }
-                                else LuminaMark(Mark.Clock, Color.White.copy(alpha = .65f), Modifier.size(20.dp))
+                                else LuminaMark(Mark.Clock, foreground, Modifier.size(20.dp))
                             }
                         }
                         Text(luminaTransportTime(preview), color = foreground,
@@ -218,13 +216,14 @@ internal fun LuminaTransport(
                     }
                 }
             }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(pill)) {
             if (showTime) Row(
                 Modifier.fillMaxWidth().padding(horizontal = 9.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(luminaTransportTime(preview), color = Color.White, style = MaterialTheme.typography.labelMedium)
-                Text(if (duration <= 0) "--:--" else if (remaining) "−" + luminaTransportTime((duration - preview).coerceAtLeast(0)) else luminaTransportTime(duration), color = Color.White,
+                Text(luminaTransportTime(preview), color = foreground, style = MaterialTheme.typography.labelMedium)
+                Text(if (duration <= 0) "--:--" else if (remaining) "−" + luminaTransportTime((duration - preview).coerceAtLeast(0)) else luminaTransportTime(duration), color = foreground,
                     modifier = Modifier.clickable(enabled = duration > 0, role = Role.Button,
                         onClickLabel = if (remaining) "Show total duration" else "Show remaining time") {
                         onToggleTime(); reportActivity()
@@ -236,7 +235,7 @@ internal fun LuminaTransport(
                 buffer = buffer,
                 enabled = seekable,
                 ticks = showTicks, dragging = dragging,
-                accent = timelineAccent, lineDp = lineDp, thumbDp = thumbDp,
+                accent = timelineAccent, ink = foreground, lineDp = lineDp, thumbDp = thumbDp,
                 stateText = if (duration > 0) "${luminaTransportTime(preview)} of ${luminaTransportTime(duration)}" else "Unavailable",
                 onStart = { value ->
                     dragOrigin = player.currentPosition.coerceAtLeast(0L)
@@ -256,6 +255,7 @@ internal fun LuminaTransport(
                 onAccessibilitySet = { value -> seek((duration * value.toDouble()).roundToLong()) },
                 onKeyboardStep = { direction -> seek(player.currentPosition + direction * interval) },
             )
+            }
         }
     }
 }
@@ -279,6 +279,7 @@ private fun LuminaSeekTimeline(
     ticks: Boolean,
     dragging: Boolean,
     accent: Color,
+    ink: Color,
     stateText: String,
     lineDp: Int, thumbDp: Int,
     onStart: (Float) -> Unit,
@@ -338,8 +339,8 @@ private fun LuminaSeekTimeline(
         val centerY = size.height * .42f
         val lineWidth = lineDp.dp.toPx()
         fun point(progress: Float) = Offset(left + (right - left) * progress, centerY)
-        drawLine(Color.White.copy(alpha = .30f), point(0f), point(1f), lineWidth, StrokeCap.Round)
-        if (buffer > 0f) drawLine(Color.White.copy(alpha = .45f), point(0f), point(buffer), lineWidth, StrokeCap.Round)
+        drawLine(ink.copy(alpha = .30f), point(0f), point(1f), lineWidth, StrokeCap.Round)
+        if (buffer > 0f) drawLine(ink.copy(alpha = .45f), point(0f), point(buffer), lineWidth, StrokeCap.Round)
         if (enabled && fraction > 0f) drawLine(accent, point(0f), point(fraction), lineWidth, StrokeCap.Round)
         if (ticks && enabled) {
             val count = if (size.width > 540.dp.toPx()) 16 else 8
@@ -349,7 +350,7 @@ private fun LuminaSeekTimeline(
                 val tickStart = centerY + 5.dp.toPx()
                 val tickEnd = tickStart + (if (index % 4 == 0) 5.dp else 3.dp).toPx()
                 drawLine(
-                    if (unit <= fraction) accent.copy(alpha = .70f) else Color.White.copy(alpha = .55f),
+                    if (unit <= fraction) accent.copy(alpha = .70f) else ink.copy(alpha = .55f),
                     Offset(x, tickStart), Offset(x, tickEnd), 1.dp.toPx(), StrokeCap.Round,
                 )
             }

@@ -242,10 +242,10 @@ private fun ProVaultPlayer(item: ProVaultEntry, session: ProVaultSession, onBack
         player.playWhenReady = true
         onDispose { player.removeListener(listener); player.release() }
     }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().background(Color.Black)) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("Back to Vault", color = Color.White) }
-            Text(item.label, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TextButton(onClick = onBack) { Text("Back to Vault", color = MaterialTheme.colorScheme.primary) }
+            Text(item.label, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             AndroidView(factory = { PlayerView(it).apply { this.player = player } }, modifier = Modifier.fillMaxSize())

@@ -26,6 +26,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -89,12 +91,18 @@ private fun popupBackground(style: LuminaPopupStyle): Color =
     (if (style.tint == 0) MaterialTheme.colorScheme.surface else Color(style.tint))
 
 @Composable
-private fun popupPalette(style: LuminaPopupStyle) =
-    luminaOverlayPalette(popupBackground(style), style.opacity / 100f, LocalLuminaPlayerAccent.current ?: MaterialTheme.colorScheme.primary, style.foreground)
+private fun popupPalette(style: LuminaPopupStyle): LuminaOverlayPalette {
+    val colors = MaterialTheme.colorScheme
+    if (LocalLuminaAppearance.current.follow) return luminaThemeOverlay(colors, style.opacity / 100f, colors.surfaceContainerLow)
+    val requested = LocalLuminaPlayerAccent.current ?: colors.primary
+    if (style.tint == 0 && style.foreground == "Auto") return luminaThemeOverlay(colors.copy(primary = requested), style.opacity / 100f, colors.surfaceContainerLow)
+    return luminaOverlayPalette(popupBackground(style), style.opacity / 100f, requested, style.foreground)
+}
 
 @Composable
 private fun popupColors(style: LuminaPopupStyle): ColorScheme {
     val colors = MaterialTheme.colorScheme
+    if (LocalLuminaAppearance.current.follow) return colors
     val palette = popupPalette(style)
     val ink = palette.ink
     val bg = palette.fill.copy(alpha = 1f)
@@ -162,11 +170,18 @@ internal fun LuminaPopupPanel(
     val colors = MaterialTheme.colorScheme
     val ink = if (style == null) colors.onSurface else popupPalette(style).ink
     val panelColors = if (style == null) colors else popupColors(style)
+    val context = LocalContext.current
+    val appearance = LocalLuminaAppearance.current
+    if (style != null) LaunchedEffect(panelColors.primary, appearance) {
+        playerDebug(context, "Theme popup mode=${appearance.mode} follow=${appearance.follow} app=${colors.primary.toArgb()} popup=${panelColors.primary.toArgb()}")
+    }
     val side = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val placement = if (style == null) Alignment.Center else if (side) Alignment.CenterEnd else Alignment.BottomCenter
     val dismiss by rememberUpdatedState(onDismissRequest)
     Dialog(onDismissRequest = onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         PopupLifecycle()
+        val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+        LuminaSystemBars(dialogWindow, panelColors.background)
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { dismiss() } })
             BoxWithConstraints(

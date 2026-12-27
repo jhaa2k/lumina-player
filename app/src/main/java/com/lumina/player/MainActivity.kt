@@ -44,6 +44,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
@@ -117,8 +118,14 @@ class MainActivity : ComponentActivity() {
         receiveExternal(intent)
         setContent {
             val audio = rememberProBackgroundAudio()
-            LuminaTheme(isSystemInDarkTheme()) {
-                ProAppLockGate(onLocked = audio::stop) { controls -> App(openRequest, { openRequest = null }, audio, controls) }
+            val prefs = remember { getSharedPreferences("lumina", 0) }
+            val appearance = rememberLuminaAppearance(prefs)
+            val dark = when (appearance.mode) { 1 -> false; 2, 3 -> true; else -> isSystemInDarkTheme() }
+            CompositionLocalProvider(LocalLuminaAppearance provides appearance) {
+                LuminaTheme(dark, appearance.accent, amoled = appearance.mode == 3) {
+                    LuminaSystemBars(window, MaterialTheme.colorScheme.background)
+                    ProAppLockGate(onLocked = audio::stop) { controls -> App(openRequest, { openRequest = null }, audio, controls) }
+                }
             }
         }
     }
@@ -188,9 +195,7 @@ private fun readRecent(prefs: android.content.SharedPreferences): RecentVideo? {
 private fun App(external: LuminaOpenRequest?, consumeExternal: () -> Unit, backgroundAudio: ProBackgroundAudio, appLock: ProAppLockControls) {
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("lumina", 0) }
-    var mode by remember { mutableIntStateOf(prefs.getInt("theme", 0).coerceIn(0, 3)) }
-    var accent by remember { mutableIntStateOf(prefs.getInt("appearance_accent", 0)) }
-    val dark = when (mode) { 1 -> false; 2, 3 -> true; else -> isSystemInDarkTheme() }
+    val mode = LocalLuminaAppearance.current.mode
     var playingUri by remember { mutableStateOf<String?>(null) }
     var playingTitle by rememberSaveable { mutableStateOf("Video") }
     var startPosition by rememberSaveable { mutableLongStateOf(0L) }
@@ -268,14 +273,7 @@ private fun App(external: LuminaOpenRequest?, consumeExternal: () -> Unit, backg
         }
         consumeExternal()
     }
-    SideEffect {
-        playerActivity(ctx)?.window?.let { window ->
-            WindowCompat.getInsetsController(window, view).apply {
-                isAppearanceLightStatusBars = !dark && playingUri == null
-                isAppearanceLightNavigationBars = !dark && playingUri == null
-            }
-        }
-    }
+    if (playingUri == null) LuminaSystemBars(playerActivity(ctx)?.window, MaterialTheme.colorScheme.background)
     var ruler by remember { mutableStateOf(prefs.getBoolean("overlay_ticks", true)) }
     var motion by remember { mutableStateOf(prefs.getString("ui_motion", "Smooth") ?: "Smooth") }
     DisposableEffect(prefs) {
@@ -286,8 +284,7 @@ private fun App(external: LuminaOpenRequest?, consumeExternal: () -> Unit, backg
         prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    LuminaTheme(dark, accent, amoled = mode == 3) {
-        CompositionLocalProvider(LocalLuminaRuler provides ruler, LocalLuminaMotion provides motion) {
+    CompositionLocalProvider(LocalLuminaRuler provides ruler, LocalLuminaMotion provides motion) {
         val uri = playingUri?.let(Uri::parse)
         if (uri != null) key(uri, sessionNonce) {
             val immutableTitle = playingTitle
@@ -323,13 +320,9 @@ private fun App(external: LuminaOpenRequest?, consumeExternal: () -> Unit, backg
             )
         } else stateHolder.SaveableStateProvider("library") {
             Library(mode, if (privateSession) null else recent, library, backgroundAudio, appLock, {
-                mode = it
                 prefs.edit().putInt("theme", it).apply()
             }, onCollections = { showCollections = true }, incognito = privateSession,
-                onAppearance = {
-                    mode = prefs.getInt("theme", 0).coerceIn(0, 3)
-                    accent = prefs.getInt("appearance_accent", 0)
-                },
+                onAppearance = {},
                 onIncognito = {
                     privateSession = !privateSession
                     prefs.edit().putBoolean("pro_incognito", privateSession).apply()
@@ -387,7 +380,6 @@ private fun App(external: LuminaOpenRequest?, consumeExternal: () -> Unit, backg
                 dismissButton = { TextButton(onClick = { pendingOpen = null; start(selection, title, 0) }) { Text("Start over") } },
             )
         }
-    }
     }
 }
 
@@ -738,7 +730,7 @@ private fun Library(mode: Int, recent: RecentVideo?, library: ProLibraryStore, b
                 if (!selecting && !homePage) ActionMark(if (grid) Mark.List else Mark.Grid, if (grid) "Switch to list" else "Switch to grid", colors.onSurface) {
                     grid = !grid; toggle("library_grid", grid)
                 }
-                if (homePage) ActionMark(if (mode == 1) Mark.Moon else Mark.Brightness, "Switch theme", colors.primary) { setMode(if (mode == 1) 2 else 1) }
+                if (homePage) ActionMark(if (colors.background.luminance() > .17913f) Mark.Moon else Mark.Brightness, "Switch theme", colors.primary) { setMode(if (colors.background.luminance() > .17913f) 2 else 1) }
             }
             if (homePage) Surface(onClick = { searching = true }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 7.dp), shape = RoundedCornerShape(18.dp), color = colors.surface) {
                 Row(Modifier.heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
@@ -1120,14 +1112,15 @@ private fun LibraryResumeCard(recent: RecentVideo, video: Video?, thumbnails: Bo
             if (picture != null) Image(remember(picture) { picture.asImageBitmap() }, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
             else Box(Modifier.matchParentSize().background(Brush.linearGradient(listOf(colors.primaryContainer, colors.secondaryContainer, colors.tertiaryContainer))))
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .38f)))))
-            Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(10.dp), color = Color(0xE6101422), shape = RoundedCornerShape(18.dp)) {
+            val hero = luminaThemeOverlay(colors, .92f)
+            Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(10.dp), color = hero.fill, contentColor = hero.ink, shape = RoundedCornerShape(18.dp)) {
                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text("Continue watching", style = MaterialTheme.typography.labelMedium, color = luminaReadableAccent(colors.primary, Color(0xFF141724), 4.5f))
-                        Text(recent.title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text("Continue watching", style = MaterialTheme.typography.labelMedium, color = hero.accent)
+                        Text(recent.title, style = MaterialTheme.typography.titleMedium, color = hero.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         if (recent.duration > 0) LinearProgressIndicator(progress = { luminaWatchFraction(recent.position,recent.duration) },
-                            modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(3.dp)), color = colors.primary, trackColor = Color.White.copy(alpha = .24f))
-                        Text(remaining, style = MaterialTheme.typography.labelSmall, color = Color(0xFFDEE1E9))
+                            modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(3.dp)), color = hero.accent, trackColor = hero.ink.copy(alpha = .24f))
+                        Text(remaining, style = MaterialTheme.typography.labelSmall, color = hero.ink)
                     }
                     Box(Modifier.size(48.dp).clip(RoundedCornerShape(24.dp)).background(colors.primary), contentAlignment = Alignment.Center) {
                         LuminaMark(Mark.Play, colors.onPrimary, Modifier.size(24.dp))
@@ -1314,8 +1307,9 @@ private fun VideoArtwork(v: Video, modifier: Modifier = Modifier.fillMaxWidth(),
             .clip(RoundedCornerShape(6.dp)).background(colors.primary).padding(horizontal = 4.dp, vertical = 2.dp),
             color = colors.onPrimary, style = MaterialTheme.typography.labelSmall)
         if (watched > 0f) LinearProgressIndicator(progress = { watched }, modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp))
+        val badge = luminaThemeOverlay(colors, .88f)
         if (showDuration && v.durationMs > 0) Text(fmt(v.durationMs), modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(RoundedCornerShape(7.dp))
-            .background(Color.Black.copy(alpha = .75f)).padding(horizontal = 6.dp, vertical = 3.dp), color = Color.White, style = MaterialTheme.typography.labelSmall)
+            .background(badge.fill).padding(horizontal = 6.dp, vertical = 3.dp), color = badge.ink, style = MaterialTheme.typography.labelSmall)
     }
 }
 
@@ -1533,7 +1527,15 @@ private fun PlayerScreen(
     var controls by remember { mutableStateOf(luminaControlOptions(preferences)) }
     var remainingTime by rememberSaveable { mutableStateOf(controls.remaining) }
     val popupHost = remember { LuminaPopupHost() }
-    val playerAccent = if (controls.accent == 0) MaterialTheme.colorScheme.primary else luminaAccent(controls.accent, dark = MaterialTheme.colorScheme.surface.luminance() < .18f)
+    val followTheme = LocalLuminaAppearance.current.follow
+    val chrome = luminaPlayerPalette(MaterialTheme.colorScheme, controls, followTheme)
+    val playerAccent = if (followTheme || controls.accent == 0) MaterialTheme.colorScheme.primary else luminaAccent(controls.accent, dark = MaterialTheme.colorScheme.background.luminance() < .18f)
+    LuminaSystemBars(window, chrome.fill.copy(alpha = 1f))
+    val themeMode = LocalLuminaAppearance.current.mode
+    val appPrimary = MaterialTheme.colorScheme.primary.toArgb()
+    LaunchedEffect(themeMode, appPrimary, chrome, followTheme) {
+        playerDebug(ctx, "Theme player mode=$themeMode follow=$followTheme app=$appPrimary chrome=${chrome.accent.toArgb()} background=${chrome.fill.copy(alpha = 1f).toArgb()}")
+    }
     CompositionLocalProvider(LocalLuminaPopupStyle provides controls.popup, LocalLuminaPopupHost provides popupHost, LocalLuminaPopupImmersive provides immersive, LocalLuminaPlayerAccent provides playerAccent) {
     val highContrast = controls.contrast
     val saveAngle = !incognito && preferences.getBoolean("pro_remember_angle", true)
@@ -1925,7 +1927,7 @@ private fun PlayerScreen(
                 accent = playerAccent, highContrast = highContrast,
                 compact = controls.compact || shortPlayer, showTime = controls.time, showBuffered = controls.buffered,
                 onInteraction = ::showOverlay, onScrubbingChanged = { scrubbing = it }, opacity = controls.opacity / 100f,
-                tint = if (controls.tint == 0) MaterialTheme.colorScheme.surface else Color(controls.tint), radius = controls.radius, showSkip = controls.skip, remaining = remainingTime,
+                tint = chrome.fill.copy(alpha = 1f), chrome = chrome, radius = controls.radius, showSkip = controls.skip, remaining = remainingTime,
                 onToggleTime = { remainingTime = !remainingTime; controls = controls.copy(remaining = remainingTime); preferences.saveLuminaControls(controls) },
                 lineDp = controls.timeline, thumbDp = controls.thumb,
                 mediaUri = uri, seekPreviewEnabled = preferences.getBoolean("player_seek_previews", true),
@@ -1934,47 +1936,47 @@ private fun PlayerScreen(
         val overlay = hud
         if (overlay != null && !locked && !playbackFailed && !pip && !popupActive) {
             if (overlay.dial != null && overlay.value != null) {
-                LuminaEdgeDial(overlay.dial, overlay.value, playerAccent, Modifier.matchParentSize().safeDrawingPadding(), maximum = overlay.maximum)
-            } else Surface(Modifier.align(Alignment.Center).padding(20.dp), shape = RoundedCornerShape(16.dp), color = Color(0xE61C211D), contentColor = Color.White) {
+                LuminaEdgeDial(overlay.dial, overlay.value, playerAccent, Modifier.matchParentSize().safeDrawingPadding(), maximum = overlay.maximum, palette = chrome)
+            } else Surface(Modifier.align(Alignment.Center).padding(20.dp), shape = RoundedCornerShape(16.dp), color = chrome.fill, contentColor = chrome.ink) {
                 Column(Modifier.widthIn(min = 160.dp).padding(horizontal = 18.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(overlay.label, style = MaterialTheme.typography.titleSmall)
                     overlay.value?.let { progress ->
-                        LinearProgressIndicator(progress = { progress }, modifier = Modifier.width(132.dp), color = luminaReadableAccent(playerAccent, Color(0xFF1C211D)), trackColor = Color(0xFF475349))
+                        LinearProgressIndicator(progress = { progress }, modifier = Modifier.width(132.dp), color = chrome.accent, trackColor = chrome.ink.copy(alpha = .25f))
                     }
                 }
             }
         }
         AnimatedVisibility(visible = !pip && !locked && !popupActive && (controlsVisible || playbackFailed), enter = fadeIn(tween(motionMs)), exit = fadeOut(tween(motionMs.coerceAtMost(120)))) {
-            Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = if (highContrast) 0.98f else (controls.opacity / 100f).coerceAtLeast(.76f)), Color.Transparent)))) {
+            Box(Modifier.fillMaxWidth().background(chrome.fill)) {
                 Column(Modifier.fillMaxWidth().safeDrawingPadding().padding(horizontal = 8.dp, vertical = 4.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    ActionMark(Mark.Back, "Back to library", Color.White, onBack)
-                    if (controls.title) Text(title, modifier = Modifier.weight(1f).padding(horizontal = 3.dp), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium) else Spacer(Modifier.weight(1f))
+                    ActionMark(Mark.Back, "Back to library", chrome.ink, onBack)
+                    if (controls.title) Text(title, modifier = Modifier.weight(1f).padding(horizontal = 3.dp), color = chrome.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium) else Spacer(Modifier.weight(1f))
                     if (!narrowToolbar && config.screenWidthDp >= 480) quickTools.forEach { label ->
-                        ActionMark(quickIcon(label), label, luminaReadableAccent(playerAccent, Color.Black)) { openQuick(label) }
+                        ActionMark(quickIcon(label), label, chrome.accent) { openQuick(label) }
                     }
-                    if (!narrowToolbar) ActionMark(Mark.Rotate, "Rotate video or screen", Color.White) { showRotate = true }
-                    LuminaTouchLock(false, if (controls.tint == 0) MaterialTheme.colorScheme.surface else Color(controls.tint), controls.opacity / 100f, controls.radius, highContrast) { setTouchLock(true) }
-                    if (!narrowToolbar) ActionMark(if (immersive) Mark.Collapse else Mark.Expand, if (immersive) "Exit fullscreen" else "Fullscreen", Color.White) { immersive = !immersive }
-                    ActionMark(Mark.Settings, "Playback options", Color.White) { showOverlay(); showPlayerMenu = true }
+                    if (!narrowToolbar) ActionMark(Mark.Rotate, "Rotate video or screen", chrome.ink) { showRotate = true }
+                    LuminaTouchLock(false, chrome, controls.radius) { setTouchLock(true) }
+                    if (!narrowToolbar) ActionMark(if (immersive) Mark.Collapse else Mark.Expand, if (immersive) "Exit fullscreen" else "Fullscreen", chrome.ink) { immersive = !immersive }
+                    ActionMark(Mark.Settings, "Playback options", chrome.ink) { showOverlay(); showPlayerMenu = true }
                 }
                 if ((config.screenWidthDp < 480 || narrowToolbar) && quickTools.isNotEmpty()) {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                        quickTools.forEach { label -> ActionMark(quickIcon(label), label, luminaReadableAccent(playerAccent, Color.Black)) { openQuick(label) } }
+                        quickTools.forEach { label -> ActionMark(quickIcon(label), label, chrome.accent) { openQuick(label) } }
                     }
                 }
                 }
             }
         }
         if (!pip && !locked && !popupActive && !controlsVisible && (!gestureSettings.master || !gestureSettings.singleTap)) {
-            Surface(Modifier.align(Alignment.TopEnd).safeDrawingPadding(), color = Color(0xB51B1D22),
+            Surface(Modifier.align(Alignment.TopEnd).safeDrawingPadding(), color = chrome.fill,
                 shape = RoundedCornerShape(24.dp)) {
-                ActionMark(Mark.More, "Show controls", Color.White, ::showOverlay)
+                ActionMark(Mark.More, "Show controls", chrome.ink, ::showOverlay)
             }
         }
         if (locked && !pip) {
             Box(Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp)) {
-                LuminaTouchLock(true, if (controls.tint == 0) MaterialTheme.colorScheme.surface else Color(controls.tint), controls.opacity / 100f, controls.radius, highContrast) { setTouchLock(false) }
+                LuminaTouchLock(true, chrome, controls.radius) { setTouchLock(false) }
             }
         }
         if (playbackFailed && !locked && !pip) {
@@ -2125,8 +2127,7 @@ private fun PlayerScreen(
 
 /** Lock and unlock use exactly the same linked player-control fill, opacity and radius. */
 @Composable
-private fun LuminaTouchLock(locked: Boolean, tint: Color, opacity: Float, radius: Int, highContrast: Boolean, action: () -> Unit) {
-    val palette = luminaOverlayPalette(if (highContrast) Color.Black else tint, if (highContrast) .96f else opacity, MaterialTheme.colorScheme.primary)
+private fun LuminaTouchLock(locked: Boolean, palette: LuminaOverlayPalette, radius: Int, action: () -> Unit) {
     val ink = palette.ink
     Box(contentAlignment = Alignment.Center) {
         Box(Modifier.size(38.dp).clip(RoundedCornerShape(radius.coerceIn(8, 32).dp))

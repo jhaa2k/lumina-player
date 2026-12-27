@@ -154,6 +154,7 @@ internal fun ProAppLockGate(
 
     val colors = MaterialTheme.colorScheme
     if (saving || (enabled && locked)) {
+        LuminaSystemBars(window, colors.background)
         Surface(modifier = Modifier.fillMaxSize(), color = colors.background) {
             Box(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp), contentAlignment = Alignment.Center) {
                 Column(

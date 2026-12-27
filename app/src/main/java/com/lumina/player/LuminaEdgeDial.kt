@@ -40,13 +40,13 @@ internal fun luminaDialAngle(onLeft: Boolean, fraction: Float): Float {
 
 /** Mirrored, read-only gauge. The player still receives the vertical swipe. */
 @Composable
-internal fun LuminaEdgeDial(side: LuminaDialSide, value: Float, accent: Color, modifier: Modifier = Modifier, maximum: Float = 1f) {
+internal fun LuminaEdgeDial(side: LuminaDialSide, value: Float, accent: Color, modifier: Modifier = Modifier, maximum: Float = 1f, palette: LuminaOverlayPalette = luminaThemeOverlay(MaterialTheme.colorScheme, .92f)) {
     val left = side == LuminaDialSide.Brightness
     val cap = if (left) 1f else maximum.coerceIn(1f, 2f)
     val currentValue = value.coerceIn(0f, cap)
     val level = currentValue / cap
     val percent = (currentValue * 100).roundToInt()
-    val glow = luminaReadableAccent(accent, Color.Black, 4.5f)
+    val glow = palette.accent
     val paint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.CENTER
@@ -60,6 +60,7 @@ internal fun LuminaEdgeDial(side: LuminaDialSide, value: Float, accent: Color, m
         val dialWidth = (dialHeight * .47f).coerceIn(72.dp, 112.dp).coerceAtMost(maxWidth)
         Box(
             Modifier.align(badgeAlign).width(dialWidth).height(dialHeight)
+                .background(palette.fill, RoundedCornerShape(20.dp))
                 .clearAndSetSemantics {
                     contentDescription = "${side.title} $percent percent${if (percent > 100) ", Lumina boost" else ""}"
                     progressBarRangeInfo = ProgressBarRangeInfo(currentValue, 0f..cap)
@@ -81,7 +82,7 @@ internal fun LuminaEdgeDial(side: LuminaDialSide, value: Float, accent: Color, m
                     val inner = point(angle, radius - (if (major) 10.dp else 5.dp).toPx())
                     val tip = point(angle, radius)
                     drawLine(
-                        if (fraction <= level) glow else Color.White.copy(alpha = if (major) .88f else .55f),
+                        if (fraction <= level) glow else palette.ink.copy(alpha = if (major) .88f else .55f),
                         inner, tip, (if (major) 1.6.dp else .85.dp).toPx(),
                         cap = androidx.compose.ui.graphics.StrokeCap.Round,
                     )
@@ -97,13 +98,13 @@ internal fun LuminaEdgeDial(side: LuminaDialSide, value: Float, accent: Color, m
                     )
                     drawIntoCanvas {
                         paint.style = Paint.Style.FILL
-                        paint.color = Color.White.toArgb()
+                        paint.color = palette.ink.toArgb()
                         it.nativeCanvas.drawText(label, x, y, paint)
                     }
                 }
                 if (cap > 1f) {
                     val transition = luminaDialAngle(left, 1f / cap)
-                    drawLine(Color.White, point(transition, radius - 12.dp.toPx()), point(transition, outer + 3.dp.toPx()), 2.dp.toPx())
+                    drawLine(palette.ink, point(transition, radius - 12.dp.toPx()), point(transition, outer + 3.dp.toPx()), 2.dp.toPx())
                 }
                 val current = point(luminaDialAngle(left, level), outer)
                 drawCircle(glow, 3.dp.toPx(), current)
@@ -111,13 +112,13 @@ internal fun LuminaEdgeDial(side: LuminaDialSide, value: Float, accent: Color, m
             Column(
                 Modifier.align(badgeAlign)
                     .absolutePadding(left = if (left) 4.dp else 0.dp, right = if (left) 0.dp else 4.dp)
-                    .background(Color(0xE3181C20), RoundedCornerShape(14.dp))
+                    .background(palette.fill.copy(alpha = 1f), RoundedCornerShape(14.dp))
                     .padding(horizontal = 6.dp, vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 LuminaMark(side.mark, glow, Modifier.size(17.dp))
-                Text("$percent%", color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                Text("$percent%", color = palette.ink, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                 if (percent > 100) Text("BOOST", color = glow, style = MaterialTheme.typography.labelSmall, maxLines = 1)
             }
         }

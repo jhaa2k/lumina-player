@@ -76,6 +76,8 @@ internal fun LuminaSettingsScreen(
                             LuminaChoices("Accent", accents, if (selected < 0) 4 else selected) {
                                 number("appearance_accent", if (it == 4) prefs.getInt("appearance_custom", 0xFF8FE3FF.toInt()) else it)
                             }
+                            LuminaToggle("Match player & pop-ups to theme", prefs.getBoolean("appearance_follow_player", true)) { flag("appearance_follow_player", it) }
+                            Text("On by default. Custom player and panel colors are preserved when matching is off.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                             if (selected < 0) LuminaColorEditor(selected) { value ->
                                 prefs.edit().putInt("appearance_custom", value).putInt("appearance_accent", value).apply(); refresh()
                             }

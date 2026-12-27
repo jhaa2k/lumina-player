@@ -74,19 +74,22 @@ internal fun LuminaOverlaySettings(
     ControlSwitch("Show buffered timeline", options.buffered) { onChange(options.copy(buffered = it)) }
     ControlSwitch("Keep controls visible while paused", options.paused) { onChange(options.copy(paused = it)) }
     ControlSwitch("High contrast overlay", options.contrast) { onChange(options.copy(contrast = it)) }
-    Text("Overlay opacity · ${options.opacity}%")
+    Text("Overlay opacity (%)")
     Text("A contrast scrim keeps controls readable over bright or dark video.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     LuminaRulerSlider(options.opacity.toFloat(), { onChange(options.copy(opacity = it.toInt())) }, valueRange = 0f..100f)
     ControlSwitch("Show skip buttons", options.skip) { onChange(options.copy(skip = it)) }
     ControlSwitch("Show remaining time", options.remaining) { onChange(options.copy(remaining = it)) }
     ControlSwitch("Show video filename", options.title) { onChange(options.copy(title = it)) }
     HorizontalDivider()
-    Text("Transport corner radius · ${options.radius} dp")
+    Text("Transport corner radius (dp)")
     LuminaRulerSlider(options.radius.toFloat(), { onChange(options.copy(radius = it.toInt())) }, valueRange = 0f..40f)
-    Text("Timeline thickness · ${options.timeline} dp")
+    Text("Timeline thickness (dp)")
     LuminaRulerSlider(options.timeline.toFloat(), { onChange(options.copy(timeline = it.toInt())) }, valueRange = 1f..6f, steps = 4)
-    Text("Timeline handle · ${options.thumb} dp")
+    Text("Timeline handle (dp)")
     LuminaRulerSlider(options.thumb.toFloat(), { onChange(options.copy(thumb = it.toInt())) }, valueRange = 3f..9f, steps = 5)
+    if (LocalLuminaAppearance.current.follow) {
+        Text("Player colors follow Appearance. Turn off theme matching there for independent colors.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    } else {
     val accentLabels = listOf("App theme", "Violet", "Ocean", "Amber", "Custom")
     LuminaPropertyDropdown("Player accent", accentLabels, if (options.accent < 0) 4 else options.accent) { i ->
         onChange(options.copy(accent = if (i == 4) options.accent.takeIf { it < 0 } ?: 0xFF8FE3FF.toInt() else i))
@@ -96,6 +99,7 @@ internal fun LuminaOverlaySettings(
         onChange(options.copy(tint = if (it == 0) 0 else options.tint.takeIf { it != 0 } ?: 0xFF202539.toInt()))
     }
     if (options.tint != 0) LuminaColorEditor(options.tint) { onChange(options.copy(tint = it)) }
+    }
     HorizontalDivider()
     LuminaPropertyDropdown("Quick launch shortcut 1", luminaQuickOptions, luminaQuickOptions.indexOf(options.quick)) { i ->
         val label = luminaQuickOptions[i]
@@ -148,15 +152,18 @@ internal fun LuminaPopupPreferences(style: LuminaPopupStyle, onChange: (LuminaPo
     LuminaPropertyDropdown("Appearance presets", presets.map { it.first }, presets.indexOfFirst { it.second == style }) {
         onChange(presets[it].second)
     }
-    Text("Panel opacity · ${style.opacity}%")
+    Text("Panel opacity (%)")
     LuminaRulerSlider(style.opacity.toFloat(), { onChange(style.copy(opacity = it.toInt())) }, valueRange = 0f..100f)
-    Text("Video backdrop blur · ${style.blur} dp")
+    Text("Video backdrop blur (dp)")
     LuminaRulerSlider(style.blur.toFloat(), { onChange(style.copy(blur = it.toInt())) }, valueRange = 0f..24f)
     Text("Blur stays inside the pop-up. The rest of the video stays sharp. No frames are saved; off in private or locked sessions.", style = MaterialTheme.typography.bodySmall)
-    Text("Background dim · ${style.dim}%")
+    Text("Background dim (%)")
     LuminaRulerSlider(style.dim.toFloat(), { onChange(style.copy(dim = it.toInt())) }, valueRange = 0f..100f)
-    Text("Panel corner radius · ${style.radius} dp")
+    Text("Panel corner radius (dp)")
     LuminaRulerSlider(style.radius.toFloat(), { onChange(style.copy(radius = it.toInt())) }, valueRange = 0f..32f)
+    if (LocalLuminaAppearance.current.follow) {
+        Text("Pop-up colors follow Appearance. Turn off theme matching there for independent colors.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    } else {
     LuminaPropertyDropdown("Panel background", listOf("App theme", "Custom color"), if (style.tint == 0) 0 else 1) {
         onChange(style.copy(tint = if (it == 0) 0 else if (style.tint == 0) 0xFF171B1D.toInt() else style.tint))
     }
@@ -164,6 +171,7 @@ internal fun LuminaPopupPreferences(style: LuminaPopupStyle, onChange: (LuminaPo
     val foregrounds = listOf("Auto", "Light", "Dark")
     LuminaPropertyDropdown("Text and icon color", foregrounds, foregrounds.indexOf(style.foreground)) {
         onChange(style.copy(foreground = foregrounds[it]))
+    }
     }
     Text("Auto balances text and icon contrast. Very transparent overlays gain a readability scrim.", style = MaterialTheme.typography.bodySmall)
     var preview by remember { mutableStateOf(false) }

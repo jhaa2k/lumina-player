@@ -1,8 +1,12 @@
 package com.lumina.player
 
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.*
+import android.content.SharedPreferences
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.view.WindowCompat
+import android.view.Window
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.lerp
@@ -85,6 +89,14 @@ fun LuminaTheme(dark: Boolean, accent: Int = 0, amoled: Boolean = false, content
         bodyMedium = b.bodyMedium.copy(fontFamily = Poppins, fontSize = 13.sp, lineHeight = 19.sp),
         labelLarge = b.labelLarge.copy(fontFamily = Poppins, fontWeight = FontWeight.Medium),
     )
+    MaterialTheme(
+        colorScheme = luminaAppScheme(dark, accent, amoled),
+        typography = typography,
+        content = { CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface, content = content) },
+    )
+}
+
+internal fun luminaAppScheme(dark: Boolean, accent: Int, amoled: Boolean): ColorScheme {
     val base = when {
         amoled -> DarkColors.copy(
             background = Color.Black,
@@ -97,31 +109,115 @@ fun LuminaTheme(dark: Boolean, accent: Int = 0, amoled: Boolean = false, content
         dark -> DarkColors
         else -> LightColors
     }
-    val hue = luminaReadableAccent(luminaAccent(accent, dark), if (dark) base.surfaceContainerHighest else base.surfaceVariant, 4.5f)
-    MaterialTheme(
-        colorScheme = luminaScheme(base, hue, accent != 0),
-        typography = typography,
-        content = {
-            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface, content = content)
-        },
+    return luminaScheme(base, luminaAccent(accent, dark || amoled), accent != 0)
+}
+
+/** One coordinated tonal family; no Material defaults leak into a selected theme. */
+internal fun luminaScheme(base: ColorScheme, hue: Color, custom: Boolean): ColorScheme {
+    val background = base.background
+    val dark = background.luminance() < .18f
+    val neutralInk = if (dark) Color(0xFFF3F5FC) else Color(0xFF171D35)
+    val colorInk = luminaReadableAccent(neutralInk, background, 7f)
+    val seed = luminaReadableAccent(hue, background, 4.5f)
+    fun tone(amount: Float) = lerp(background, seed, amount)
+    val surface = if (background == Color.Black) Color.Black else if (dark) tone(.035f) else lerp(Color.White, seed, .022f)
+    val low = tone(if (dark) .045f else .030f)
+    val container = tone(if (dark) .075f else .055f)
+    val high = tone(if (dark) .11f else .08f)
+    val highest = tone(if (dark) .15f else .115f)
+    val variant = high
+    val surfaces = listOf(background, surface, low, container, high, highest)
+    fun contrastAll(color: Color, minimum: Float): Color =
+        (0..40).asSequence().map { lerp(color, colorInk, it / 40f) }.firstOrNull { candidate ->
+            surfaces.all { luminaContrast(candidate.luminance(), it.luminance()) >= minimum }
+        } ?: colorInk
+    val primary = contrastAll(seed, 4.5f)
+    val secondary = contrastAll(lerp(primary, colorInk, .18f), 4.5f)
+    val muted = contrastAll(lerp(colorInk, background, if (dark) .28f else .20f), 4.5f)
+    val selected = tone(if (dark) .22f else .15f)
+    val selectedInk = luminaReadableAccent(primary, selected, 4.5f)
+    val error = contrastAll(base.error, 4.5f)
+    val errorContainer = lerp(surface, error, .13f)
+    val inverse = if (dark) Color(0xFFF3F5FC) else Color(0xFF121525)
+    return base.copy(
+        primary = primary, onPrimary = luminaReadableInk(primary),
+        secondary = secondary, onSecondary = luminaReadableInk(secondary),
+        tertiary = secondary, onTertiary = luminaReadableInk(secondary),
+        primaryContainer = selected, onPrimaryContainer = selectedInk,
+        secondaryContainer = selected, onSecondaryContainer = selectedInk,
+        tertiaryContainer = selected, onTertiaryContainer = selectedInk,
+        background = background, onBackground = colorInk, surface = surface, onSurface = colorInk,
+        surfaceVariant = variant, onSurfaceVariant = muted,
+        surfaceContainerLowest = background, surfaceContainerLow = low, surfaceContainer = container,
+        surfaceContainerHigh = high, surfaceContainerHighest = highest, surfaceBright = high, surfaceDim = background,
+        outline = contrastAll(lerp(colorInk, background, .40f), 3f),
+        outlineVariant = lerp(high, colorInk, .16f), surfaceTint = primary,
+        inverseSurface = inverse, inverseOnSurface = luminaReadableInk(inverse),
+        inversePrimary = luminaReadableAccent(primary, inverse, 4.5f),
+        error = error, onError = luminaReadableInk(error), errorContainer = errorContainer,
+        onErrorContainer = luminaReadableAccent(error, errorContainer, 4.5f),
     )
 }
 
-/** Use theme hue everywhere, including component containers, with semantic ink pairs. */
-internal fun luminaScheme(base: ColorScheme, hue: Color, custom: Boolean): ColorScheme {
-    val surface = base.surface
-    val dark = surface.luminance() < .18f
-    val primary = luminaReadableAccent(hue, base.surfaceContainerHighest, 4.5f)
-    val secondary = if (custom) primary else luminaReadableAccent(base.secondary, base.surfaceContainerHighest, 4.5f)
-    val pc = lerp(surface, primary, if (dark) .18f else .12f)
-    val sc = lerp(surface, secondary, if (dark) .16f else .10f)
-    return base.copy(primary = primary, onPrimary = luminaReadableInk(primary),
-        secondary = secondary, onSecondary = luminaReadableInk(secondary),
-        tertiary = secondary, onTertiary = luminaReadableInk(secondary),
-        primaryContainer = pc, onPrimaryContainer = luminaReadableInk(pc),
-        secondaryContainer = sc, onSecondaryContainer = luminaReadableInk(sc),
-        tertiaryContainer = sc, onTertiaryContainer = luminaReadableInk(sc),
-        surfaceTint = primary)
+internal data class LuminaAppearance(val mode: Int, val accent: Int, val follow: Boolean)
+internal val LocalLuminaAppearance = staticCompositionLocalOf { LuminaAppearance(0, 0, true) }
+
+@Composable
+internal fun rememberLuminaAppearance(prefs: SharedPreferences): LuminaAppearance {
+    fun read() = LuminaAppearance(prefs.getInt("theme", 0).coerceIn(0, 3),
+        prefs.getInt("appearance_accent", 0), prefs.getBoolean("appearance_follow_player", true))
+    var appearance by remember(prefs) { mutableStateOf(read()) }
+    DisposableEffect(prefs) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key in setOf("theme", "appearance_accent", "appearance_follow_player")) appearance = read()
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        appearance = read()
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    return appearance
+}
+
+@Composable
+internal fun LuminaSystemBars(window: Window?, color: Color) {
+    val light = color.luminance() >= .17913f
+    SideEffect {
+        if (window != null) {
+            window.statusBarColor = color.toArgb()
+            window.navigationBarColor = color.toArgb()
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                window.isStatusBarContrastEnforced = false
+                window.isNavigationBarContrastEnforced = false
+            }
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = light
+                isAppearanceLightNavigationBars = light
+            }
+        }
+    }
+}
+
+/** Preserve the exact theme ink/accent rather than inventing a second hue on video. */
+internal fun luminaThemeOverlay(colors: ColorScheme, opacity: Float, background: Color = colors.surfaceContainer): LuminaOverlayPalette {
+    val ink = luminaReadableAccent(colors.onSurface, background, 4.5f)
+    val accent = luminaReadableAccent(colors.primary, background, 4.5f)
+    val floor = opacity.coerceIn(0f, 1f)
+    val alpha = (0..100).asSequence().map { floor + (1f - floor) * it / 100f }.firstOrNull { a ->
+        listOf(Color.Black, Color.White).all { video ->
+            val bg = background.copy(alpha = a).compositeOver(video)
+            luminaContrast(bg.luminance(), ink.luminance()) >= 4.49f &&
+                luminaContrast(bg.luminance(), accent.luminance()) >= 4.49f
+        }
+    } ?: 1f
+    return LuminaOverlayPalette(background.copy(alpha = alpha), ink, accent)
+}
+
+internal fun luminaPlayerPalette(colors: ColorScheme, options: LuminaControlOptions, follow: Boolean): LuminaOverlayPalette {
+    if (options.contrast) return luminaOverlayPalette(Color.Black, .96f, colors.primary)
+    if (follow) return luminaThemeOverlay(colors, options.opacity / 100f)
+    val accent = if (options.accent == 0) colors.primary else luminaAccent(options.accent, colors.background.luminance() < .18f)
+    if (options.tint == 0) return luminaThemeOverlay(colors.copy(primary = luminaReadableAccent(accent, colors.surfaceContainer)), options.opacity / 100f)
+    return luminaOverlayPalette(Color(options.tint), options.opacity / 100f, accent)
 }
 
 /** Video backdrops can be black or white in adjacent frames. Keep a contrast floor

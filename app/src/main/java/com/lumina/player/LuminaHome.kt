@@ -25,10 +25,10 @@ internal fun HomeDock(home: Boolean, onHome: () -> Unit, onFolders: () -> Unit, 
             listOf("Home" to Mark.Home, "Folders" to Mark.Folder, "Share" to Mark.Share, "Settings" to Mark.Settings).forEachIndexed { i, (label, icon) ->
                 val selected = if (home) i == 0 else i == 1
                 val action = listOf(onHome, onFolders, onShare, onSettings)[i]
-                Surface(shape = RoundedCornerShape(19.dp), color = if (selected) colors.primary else Color.Transparent,
+                Surface(shape = RoundedCornerShape(19.dp), color = if (selected) colors.primaryContainer else Color.Transparent,
                     modifier = Modifier.weight(1f).heightIn(min = 56.dp).selectable(selected, role = Role.Tab, onClick = action)
                         .semantics { contentDescription = when(i) { 1 -> "Browse folders"; 3 -> "Library settings"; else -> label } }) {
-                    val ink = if (selected) colors.onPrimary else colors.onSurfaceVariant
+                    val ink = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant
                     Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
                         LuminaMark(icon, ink, Modifier.size(22.dp))
@@ -51,8 +51,7 @@ internal fun HomeFolderStrip(groups: List<Pair<String,List<Video>>>, onOpen: (St
                     row.forEachIndexed { index, (id,videos) ->
                         Surface(onClick = { onOpen(id) }, modifier = Modifier.weight(1f).heightIn(min = 82.dp), shape = RoundedCornerShape(18.dp), color = colors.surface) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                val tints = listOf(colors.primary, colors.secondary, colors.tertiary)
-                                LuminaMark(Mark.Folder, tints[index % tints.size], Modifier.size(24.dp))
+                                LuminaMark(Mark.Folder, colors.primary, Modifier.size(24.dp))
                                 Text(videos.first().folder, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 Text("${videos.size} videos", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                             }

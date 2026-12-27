@@ -49,6 +49,7 @@ internal data class ProSettingsGroup(
 internal val proBackupGroups = listOf(
     ProSettingsGroup("player", "lumina", listOf(
         number("theme", "Appearance", 0, 0..3),
+        flag("appearance_follow_player", "Match player & pop-ups to theme", true),
         choice("ui_motion", "UI transitions", "Smooth", "Fast", "Off"),
         ProSetting("appearance_accent", "Accent color", 0) { it is Int && (it in 0..3 || it < 0) },
         number("appearance_custom", "Custom accent", 0xFF8FE3FF.toInt(), Int.MIN_VALUE..-1),
