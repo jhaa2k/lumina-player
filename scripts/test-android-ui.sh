@@ -312,6 +312,47 @@ tap_label 'Pop-ups'
 find_label 'Panel opacity (%)'
 find_label 'Video backdrop blur (dp)'
 adb exec-out screencap -p > dist/screenshots/05-popup-controls.png
+# Drag the real popup opacity slider to the middle, then check the rendered rail
+# and thumb share a centerline. This catches min-height/TopStart slot regressions.
+read -r slider_left slider_top slider_right slider_bottom <<< "$(python3 - "$fixture/window.xml" <<'PYSLIDER'
+import re, sys, xml.etree.ElementTree as ET
+nodes = list(ET.parse(sys.argv[1]).iter("node"))
+def bounds(node):
+    return list(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+label = next(n for n in nodes if n.get("text") == "Panel opacity (%)")
+next_label = next(n for n in nodes if n.get("text") == "Video backdrop blur (dp)")
+lo, hi = bounds(label)[3], bounds(next_label)[1]
+sliders = [bounds(n) for n in nodes if n.get("class") == "android.widget.SeekBar" and len(bounds(n)) == 4]
+match = next(b for b in sliders if lo <= (b[1]+b[3])/2 <= hi and b[2] > b[0])
+print(*match)
+PYSLIDER
+)"
+slider_y=$(( (slider_top + slider_bottom) / 2 ))
+adb shell input swipe "$((slider_left + (slider_right-slider_left)*9/10))" "$slider_y" "$((slider_left + (slider_right-slider_left)*3/5))" "$slider_y" 500
+sleep .6
+adb exec-out screencap -p > dist/screenshots/18-slider-centered.png
+wait_log 'Theme popup mode=1 follow=true'
+python3 - dist/screenshots/18-slider-centered.png "$fixture/playback.log" "$slider_left" "$slider_top" "$slider_right" "$slider_bottom" <<'PYALIGN'
+import re, struct, subprocess, sys
+shot, log, *b = sys.argv[1:]
+x0,y0,x1,y1 = map(int,b)
+with open(shot,'rb') as image:
+    w,h = struct.unpack(">II",image.read(24)[16:24])
+accent = int(re.findall(r"Theme popup mode=1 follow=true app=-?\d+ popup=(-?\d+)",open(log).read())[-1]) & 0xffffff
+target = accent.to_bytes(3,"big")
+pixels = subprocess.check_output(["ffmpeg","-v","error","-i",shot,"-vf","format=rgb24","-frames:v","1","-f","rawvideo","-"])
+xs = {y: [x for x in range(x0,x1) if pixels[(y*w+x)*3:(y*w+x)*3+3]==target] for y in range(y0,y1)}
+long_rows = [y for y,row in xs.items() if len(row) > (x1-x0)*.24]
+assert long_rows, "Slider active rail not visible"
+rail_y=(min(long_rows)+max(long_rows))/2
+end = max(max(xs[y]) for y in long_rows)
+# The knob extends beyond the last active line pixel; sample its entire lobe.
+thumb_rows = [y for y,row in xs.items() if any(x >= end-(y1-y0)*.32 for x in row)]
+assert thumb_rows and max(thumb_rows)-min(thumb_rows) >= 5, "Slider thumb not visible"
+thumb_y=(min(thumb_rows)+max(thumb_rows))/2
+assert abs(rail_y-thumb_y)<=1.5,(rail_y,thumb_y,accent,b)
+print(f"Verified: rendered slider rail and thumb centerlines align ({rail_y}, {thumb_y})")
+PYALIGN
 tap_label 'Done'
 find_label 'Seek timeline'
 echo 'Verified: Player transport returns after closing Customize player'

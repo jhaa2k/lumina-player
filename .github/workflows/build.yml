@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      IS_RELEASE: ${{ github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish signed Lumina Player v0.7.8')) }}
+      IS_RELEASE: ${{ github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish signed Lumina Player v0.7.9')) }}
     steps:
       - name: Check release signing configuration
         if: github.event_name != 'pull_request'
@@ -112,7 +112,7 @@ jobs:
           if [[ "$IS_RELEASE" == true ]]; then
             version=$(sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p" "$RUNNER_TEMP/lumina-badging.txt")
             intended_tag="$GITHUB_REF_NAME"
-            if [[ "$GITHUB_REF_TYPE" == branch ]]; then intended_tag=v0.7.8; fi
+            if [[ "$GITHUB_REF_TYPE" == branch ]]; then intended_tag=v0.7.9; fi
             if [[ "$intended_tag" != "v$version" ]]; then
               echo "::error::Tag $GITHUB_REF_NAME does not match APK version v$version."
               exit 1
@@ -156,7 +156,7 @@ jobs:
 
   release:
     name: Publish tagged release
-    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish signed Lumina Player v0.7.8'))
+    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish signed Lumina Player v0.7.9'))
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -177,5 +177,5 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             gh release create "$GITHUB_REF_NAME" dist/lumina-player.apk dist/SHA256SUMS.txt --verify-tag --generate-notes
           else
-            gh release create v0.7.8 dist/lumina-player.apk dist/SHA256SUMS.txt --target "$GITHUB_SHA" --latest --title "Lumina Player 0.7.8" --notes "Unified Lumina tonal theme shared by Home, Settings, lock screen, player, timeline, HUD, and pop-ups. Theme matching is default; optional independent colors remain saved. Same signer, offline player and seek thumbnail preserved."
+            gh release create v0.7.9 dist/lumina-player.apk dist/SHA256SUMS.txt --target "$GITHUB_SHA" --latest --title "Lumina Player 0.7.9" --notes "Fixed vertical alignment for every property slider: the 10dp drag handle is centered on its 2dp track, tick marks share the track geometry, and native dragging, keyboard input, numeric entry and theme colors are preserved. Same signer and offline playback."
           fi

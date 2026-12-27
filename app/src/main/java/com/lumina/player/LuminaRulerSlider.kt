@@ -1,9 +1,7 @@
 package com.lumina.player
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -14,6 +12,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -55,24 +54,31 @@ internal fun LuminaRulerSlider(
             Slider(value = value.coerceIn(valueRange), onValueChange = onValueChange,
                 modifier = Modifier.weight(1f), enabled = enabled, valueRange = valueRange,
                 steps = steps, onValueChangeFinished = onValueChangeFinished,
-                thumb = { Box(Modifier.size(10.dp).background(active, CircleShape)) },
+                // Material3 measures the thumb with a minimum height. A tiny
+                // top-aligned child can sit above the rail inside that slot.
+                // Both slots use the same 24dp box and their actual draw centers.
+                thumb = { Canvas(Modifier.size(24.dp)) { drawCircle(active, radius = 5.dp.toPx(), center = center) } },
                 track = {
-                    Canvas(Modifier.fillMaxWidth().height(2.dp)) {
-                        val y = size.height / 2
-                        drawLine(inactive, Offset(0f,y), Offset(size.width,y), 2.dp.toPx(), StrokeCap.Round)
-                        drawLine(active, Offset(0f,y), Offset(size.width*fraction,y), 2.dp.toPx(), StrokeCap.Round)
+                    Canvas(Modifier.fillMaxWidth().height(24.dp)) {
+                        val y = center.y
+                        val rtl = layoutDirection == LayoutDirection.Rtl
+                        fun xAt(f: Float) = size.width * if (rtl) 1f - f else f
+                        drawLine(inactive, Offset(0f, y), Offset(size.width, y), 2.dp.toPx(), StrokeCap.Round)
+                        if (fraction > 0f) drawLine(active, Offset(xAt(0f), y), Offset(xAt(fraction), y), 2.dp.toPx(), StrokeCap.Round)
+                        if (ticks) {
+                            for (index in 0..12) {
+                                val x = xAt(index / 12f)
+                                val start = y + 7.dp.toPx()
+                                val end = y + (if (index % 3 == 0) 11.dp else 9.dp).toPx()
+                                drawLine(inactive, Offset(x, start), Offset(x, end), 1.dp.toPx())
+                            }
+                        }
                     }
                 })
             TextButton(onClick = { input = displayNumber(value * displayScale); editing = true }, enabled = enabled,
                 modifier = Modifier.widthIn(min = 48.dp).semantics { contentDescription = "Enter exact value" },
                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)) {
                 Text(displayNumber(value * displayScale) + unit, style = MaterialTheme.typography.labelMedium)
-            }
-        }
-        if (ticks) Canvas(Modifier.fillMaxWidth().padding(start = 5.dp, end = 58.dp).height(5.dp)) {
-            for (index in 0..12) {
-                val x = size.width * index / 12f
-                drawLine(inactive, Offset(x, 0f), Offset(x, (if (index % 3 == 0) 5.dp else 2.dp).toPx()), 1.dp.toPx())
             }
         }
     }
