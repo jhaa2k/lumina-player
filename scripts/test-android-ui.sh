@@ -214,14 +214,27 @@ echo 'Verified: MediaStore folders, file details and orientation filtering work 
 adb logcat -c
 start_intent -a android.intent.action.SEND -t video/mp4 --eu android.intent.extra.STREAM 'file:///data/user/0/com.lumina.player/files/landscape.mp4'
 wait_log 'Playback ready'
+wait_log 'Screen mode Auto → LandscapeLeft'
 adb logcat -c
 adb shell am start -W -a android.intent.action.SEND -t video/mp4 --eu android.intent.extra.STREAM 'file:///data/user/0/com.lumina.player/files/portrait.mp4' -n com.lumina.player/.MainActivity | grep -F 'Status: ok'
 wait_log 'Playback ready'
+wait_log 'Screen mode Auto → Portrait'
 echo 'Verified: cold and warm direct Share to Lumina playback'
+# Stop the previous player before clearing logcat; old playback callbacks can otherwise
+# arrive after the clear and falsely trip this negative network playback test.
+adb shell am force-stop com.lumina.player
 adb logcat -c
 start_intent -a android.intent.action.VIEW -t video/mp4 -d 'https://example.invalid/no.mp4'
 find_label 'Open a local video'
-if adb logcat -d -s LuminaPlayback:D '*:S' | grep -Fq 'Playback ready'; then exit 1; fi
+invalid_pid=$(adb shell pidof com.lumina.player | tr -d '\r')
+test -n "$invalid_pid"
+adb logcat --pid="$invalid_pid" -d -s LuminaPlayback:D '*:S' > "$fixture/invalid-playback.log"
+if grep -Fq 'Playback ready' "$fixture/invalid-playback.log"; then
+  echo 'Unexpected playback of rejected remote URL' >&2
+  cat "$fixture/invalid-playback.log" >&2
+  exit 1
+fi
+echo 'Verified: rejected remote URL cannot start playback in a fresh process'
 
 adb logcat -c
 start_intent -a android.intent.action.VIEW -t video/mp4 -d 'file:///data/user/0/com.lumina.player/files/landscape.mp4'
