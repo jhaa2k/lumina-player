@@ -43,6 +43,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
@@ -1532,9 +1533,9 @@ private fun PlayerScreen(
     var controls by remember { mutableStateOf(luminaControlOptions(preferences)) }
     var remainingTime by rememberSaveable { mutableStateOf(controls.remaining) }
     val popupHost = remember { LuminaPopupHost() }
-    CompositionLocalProvider(LocalLuminaPopupStyle provides controls.popup, LocalLuminaPopupHost provides popupHost, LocalLuminaPopupImmersive provides immersive) {
+    val playerAccent = if (controls.accent == 0) MaterialTheme.colorScheme.primary else luminaAccent(controls.accent, dark = MaterialTheme.colorScheme.surface.luminance() < .18f)
+    CompositionLocalProvider(LocalLuminaPopupStyle provides controls.popup, LocalLuminaPopupHost provides popupHost, LocalLuminaPopupImmersive provides immersive, LocalLuminaPlayerAccent provides playerAccent) {
     val highContrast = controls.contrast
-    val playerAccent = luminaAccent(if (controls.accent == 0) preferences.getInt("appearance_accent", 0) else controls.accent, dark = true)
     val saveAngle = !incognito && preferences.getBoolean("pro_remember_angle", true)
     val angleKey = remember(uri) { rotationKey(uri) }
     var videoAngle by rememberSaveable(uri.toString()) { mutableIntStateOf(if (saveAngle) preferences.getInt(angleKey, 0).takeIf { it in listOf(0,90,180,270) } ?: 0 else 0) }
@@ -1924,7 +1925,7 @@ private fun PlayerScreen(
                 accent = playerAccent, highContrast = highContrast,
                 compact = controls.compact || shortPlayer, showTime = controls.time, showBuffered = controls.buffered,
                 onInteraction = ::showOverlay, onScrubbingChanged = { scrubbing = it }, opacity = controls.opacity / 100f,
-                tint = Color(controls.tint), radius = controls.radius, showSkip = controls.skip, remaining = remainingTime,
+                tint = if (controls.tint == 0) MaterialTheme.colorScheme.surface else Color(controls.tint), radius = controls.radius, showSkip = controls.skip, remaining = remainingTime,
                 onToggleTime = { remainingTime = !remainingTime; controls = controls.copy(remaining = remainingTime); preferences.saveLuminaControls(controls) },
                 lineDp = controls.timeline, thumbDp = controls.thumb,
                 mediaUri = uri, seekPreviewEnabled = preferences.getBoolean("player_seek_previews", true),
@@ -1938,13 +1939,13 @@ private fun PlayerScreen(
                 Column(Modifier.widthIn(min = 160.dp).padding(horizontal = 18.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(overlay.label, style = MaterialTheme.typography.titleSmall)
                     overlay.value?.let { progress ->
-                        LinearProgressIndicator(progress = { progress }, modifier = Modifier.width(132.dp), color = playerAccent, trackColor = Color(0xFF475349))
+                        LinearProgressIndicator(progress = { progress }, modifier = Modifier.width(132.dp), color = luminaReadableAccent(playerAccent, Color(0xFF1C211D)), trackColor = Color(0xFF475349))
                     }
                 }
             }
         }
         AnimatedVisibility(visible = !pip && !locked && !popupActive && (controlsVisible || playbackFailed), enter = fadeIn(tween(motionMs)), exit = fadeOut(tween(motionMs.coerceAtMost(120)))) {
-            Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = if (highContrast) 0.98f else controls.opacity / 100f), Color.Transparent)))) {
+            Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = if (highContrast) 0.98f else (controls.opacity / 100f).coerceAtLeast(.76f)), Color.Transparent)))) {
                 Column(Modifier.fillMaxWidth().safeDrawingPadding().padding(horizontal = 8.dp, vertical = 4.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     ActionMark(Mark.Back, "Back to library", Color.White, onBack)
@@ -1953,7 +1954,7 @@ private fun PlayerScreen(
                         ActionMark(quickIcon(label), label, luminaReadableAccent(playerAccent, Color.Black)) { openQuick(label) }
                     }
                     if (!narrowToolbar) ActionMark(Mark.Rotate, "Rotate video or screen", Color.White) { showRotate = true }
-                    LuminaTouchLock(false, Color(controls.tint), controls.opacity / 100f, controls.radius, highContrast) { setTouchLock(true) }
+                    LuminaTouchLock(false, if (controls.tint == 0) MaterialTheme.colorScheme.surface else Color(controls.tint), controls.opacity / 100f, controls.radius, highContrast) { setTouchLock(true) }
                     if (!narrowToolbar) ActionMark(if (immersive) Mark.Collapse else Mark.Expand, if (immersive) "Exit fullscreen" else "Fullscreen", Color.White) { immersive = !immersive }
                     ActionMark(Mark.Settings, "Playback options", Color.White) { showOverlay(); showPlayerMenu = true }
                 }
@@ -1973,7 +1974,7 @@ private fun PlayerScreen(
         }
         if (locked && !pip) {
             Box(Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp)) {
-                LuminaTouchLock(true, Color(controls.tint), controls.opacity / 100f, controls.radius, highContrast) { setTouchLock(false) }
+                LuminaTouchLock(true, if (controls.tint == 0) MaterialTheme.colorScheme.surface else Color(controls.tint), controls.opacity / 100f, controls.radius, highContrast) { setTouchLock(false) }
             }
         }
         if (playbackFailed && !locked && !pip) {
@@ -2091,7 +2092,7 @@ private fun PlayerScreen(
         LuminaAlertDialog(onDismissRequest = { showPictureSound = false }, title = { Text("Brightness and volume") }, text = {
             Column {
                 Text("Screen brightness")
-                LuminaRulerSlider(brightness, ::changeBrightness, valueRange = 0f..1f)
+                LuminaRulerSlider(brightness, ::changeBrightness, valueRange = 0f..1f, displayScale = 100f, unit = "%")
                 TextButton(onClick = {
                     window?.let { it.attributes = it.attributes.apply { screenBrightness = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE } }
                     brightness = (android.provider.Settings.System.getInt(ctx.contentResolver,
@@ -2102,7 +2103,7 @@ private fun PlayerScreen(
                 if (volumeState.systemFixed) {
                     Text("Adjust volume on the connected device.", style = MaterialTheme.typography.bodySmall)
                 } else {
-                    LuminaRulerSlider(volumeState.level, ::changeVolume, valueRange = 0f..volumeState.maximum)
+                    LuminaRulerSlider(volumeState.level, ::changeVolume, valueRange = 0f..volumeState.maximum, displayScale = 100f, unit = "%")
                     Text(if (volumeState.maximum > 1f) "Up to 100% changes media volume. Above 100% boosts Lumina only."
                         else "Volume boost is disabled or unavailable for this audio session.", style = MaterialTheme.typography.bodySmall)
                 }
@@ -2125,12 +2126,11 @@ private fun PlayerScreen(
 /** Lock and unlock use exactly the same linked player-control fill, opacity and radius. */
 @Composable
 private fun LuminaTouchLock(locked: Boolean, tint: Color, opacity: Float, radius: Int, highContrast: Boolean, action: () -> Unit) {
-    val background = if (highContrast) Color.Black else tint
-    val alpha = if (highContrast) .96f else opacity.coerceIn(0f, 1f)
-    val ink = luminaReadableInk(if (alpha >= .65f) background else Color.Black)
+    val palette = luminaOverlayPalette(if (highContrast) Color.Black else tint, if (highContrast) .96f else opacity, MaterialTheme.colorScheme.primary)
+    val ink = palette.ink
     Box(contentAlignment = Alignment.Center) {
         Box(Modifier.size(38.dp).clip(RoundedCornerShape(radius.coerceIn(8, 32).dp))
-            .background(background.copy(alpha = alpha)))
+            .background(palette.fill))
         ActionMark(if (locked) Mark.Unlock else Mark.Lock, if (locked) "Unlock controls" else "Lock controls", ink, action)
     }
 }

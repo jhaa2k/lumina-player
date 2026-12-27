@@ -83,9 +83,9 @@ internal fun LuminaColorEditor(initial: Int, onColor: (Int) -> Unit) {
         TextButton(enabled = hex.length == 6, onClick = { hex.toLongOrNull(16)?.let { choose((it or 0xFF000000L).toInt()) } }) { Text("Apply") }
     }
     Text("Hue · ${hue.roundToInt()}°", style = MaterialTheme.typography.labelLarge)
-    LuminaRulerSlider(hue, { hue = it; emit() }, valueRange = 0f..360f)
+    LuminaRulerSlider(hue, { hue = it; emit() }, valueRange = 0f..360f, unit = "°")
     Text("Saturation · ${(saturation * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge)
-    LuminaRulerSlider(saturation, { saturation = it; emit() }, valueRange = 0f..1f)
+    LuminaRulerSlider(saturation, { saturation = it; emit() }, valueRange = 0f..1f, displayScale = 100f, unit = "%")
     Text("Brightness · ${(value * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge)
-    LuminaRulerSlider(value, { value = it; emit() }, valueRange = 0f..1f)
+    LuminaRulerSlider(value, { value = it; emit() }, valueRange = 0f..1f, displayScale = 100f, unit = "%")
 }

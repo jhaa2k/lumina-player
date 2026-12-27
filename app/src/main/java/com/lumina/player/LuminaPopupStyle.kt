@@ -49,6 +49,7 @@ internal data class LuminaPopupStyle(
     val radius: Int = 20, val tint: Int = 0,
     val foreground: String = "Auto",
 )
+internal val LocalLuminaPlayerAccent = staticCompositionLocalOf<Color?> { null }
 internal val LocalLuminaPopupStyle = staticCompositionLocalOf<LuminaPopupStyle?> { null }
 internal class LuminaPopupHost {
     var openCount by mutableIntStateOf(0)
@@ -88,24 +89,28 @@ private fun popupBackground(style: LuminaPopupStyle): Color =
     (if (style.tint == 0) MaterialTheme.colorScheme.surface else Color(style.tint))
 
 @Composable
-private fun popupInk(style: LuminaPopupStyle): Color {
-    val bg = popupBackground(style)
-    return when (style.foreground) {
-        "Light" -> Color.White
-        "Dark" -> Color.Black
-        else -> if (style.opacity >= 65) luminaReadableInk(bg) else Color.White
-    }
-}
+private fun popupPalette(style: LuminaPopupStyle) =
+    luminaOverlayPalette(popupBackground(style), style.opacity / 100f, LocalLuminaPlayerAccent.current ?: MaterialTheme.colorScheme.primary, style.foreground)
 
 @Composable
 private fun popupColors(style: LuminaPopupStyle): ColorScheme {
     val colors = MaterialTheme.colorScheme
-    val ink = popupInk(style)
-    val bg = if (style.opacity >= 65) popupBackground(style) else Color(0xFF171B2D)
-    val accent = luminaReadableAccent(colors.primary, bg, 4.5f)
-    return colors.copy(onSurface = ink, onSurfaceVariant = ink.copy(alpha = .90f), primary = accent,
-        onPrimary = luminaReadableInk(accent), outline = ink.copy(alpha = .60f),
-        outlineVariant = ink.copy(alpha = .22f))
+    val palette = popupPalette(style)
+    val ink = palette.ink
+    val bg = palette.fill.copy(alpha = 1f)
+    val dark = ink == Color.White
+    val variant = androidx.compose.ui.graphics.lerp(bg, ink, .09f)
+    val container = androidx.compose.ui.graphics.lerp(bg, ink, .06f)
+    val error = luminaReadableAccent(colors.error, variant, 4.5f)
+    val base = (if (dark) darkColorScheme() else lightColorScheme()).copy(
+        background = bg, onBackground = ink, surface = bg, onSurface = ink,
+        surfaceVariant = variant, onSurfaceVariant = luminaReadableAccent(ink, variant),
+        surfaceContainerLowest = bg, surfaceContainerLow = container, surfaceContainer = container,
+        surfaceContainerHigh = variant, surfaceContainerHighest = variant,
+        surfaceBright = variant, surfaceDim = bg, outline = luminaReadableAccent(ink, bg, 3f),
+        outlineVariant = androidx.compose.ui.graphics.lerp(bg, ink, .25f),
+        error = error, onError = luminaReadableInk(error))
+    return luminaScheme(base, palette.accent, true)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -155,7 +160,7 @@ internal fun LuminaPopupPanel(
 ) {
     val style = LocalLuminaPopupStyle.current
     val colors = MaterialTheme.colorScheme
-    val ink = if (style == null) colors.onSurface else popupInk(style)
+    val ink = if (style == null) colors.onSurface else popupPalette(style).ink
     val panelColors = if (style == null) colors else popupColors(style)
     val side = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val placement = if (style == null) Alignment.Center else if (side) Alignment.CenterEnd else Alignment.BottomCenter
@@ -174,7 +179,7 @@ internal fun LuminaPopupPanel(
                     (maxWidth * (if (largeText) .62f else .53f))
                         .coerceIn(232.dp, if (largeText) 440.dp else 360.dp).coerceAtMost(maxWidth)
                 } else 600.dp.coerceAtMost(maxWidth)
-                val tint = if (style == null) colors.surface else popupBackground(style).copy(alpha = style.opacity / 100f)
+                val tint = if (style == null) colors.surface else popupPalette(style).fill
                 Surface(
                     Modifier.widthIn(max = panelWidth).fillMaxWidth().heightIn(max = panelHeight).luminaEnter(Unit),
                     shape = RoundedCornerShape((style?.radius ?: 20).dp),
@@ -186,7 +191,9 @@ internal fun LuminaPopupPanel(
                             LuminaPopupBackdrop(capture.texture, style.blur, capture.playing, Modifier.matchParentSize())
                         }
                         Box(Modifier.matchParentSize().background(tint))
-                        MaterialTheme(colorScheme = panelColors) { content() }
+                        MaterialTheme(colorScheme = panelColors) {
+                            CompositionLocalProvider(LocalContentColor provides ink) { content() }
+                        }
                     }
                 }
             }
@@ -298,15 +305,15 @@ internal fun LuminaPanelTile(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(13.dp),
-        color = if (emphasized) colors.primary.copy(alpha = .25f) else ink.copy(alpha = .10f),
+        color = if (emphasized) colors.primaryContainer else colors.surfaceVariant,
     ) {
         Column(
             Modifier.heightIn(min = luminaTileHeight()).then(action).padding(horizontal = 6.dp, vertical = 5.dp),
             verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            LuminaMark(mark, if (emphasized) colors.primary else ink, Modifier.size(20.dp))
-            Spacer(Modifier.height(4.dp))
-            Text(label, color = ink, style = MaterialTheme.typography.labelMedium,
+            LuminaMark(mark, if (emphasized) colors.onPrimaryContainer else ink, Modifier.size(19.dp))
+            Spacer(Modifier.height(3.dp))
+            Text(label, color = if (emphasized && enabled) colors.onPrimaryContainer else ink, style = MaterialTheme.typography.labelSmall,
                 textAlign = TextAlign.Center)
         }
     }
@@ -320,7 +327,7 @@ internal fun LazyGridScope.playbackHeading(label: String) {
 }
 
 @Composable
-internal fun luminaTileHeight() = (66f + (LocalConfiguration.current.fontScale - 1f).coerceAtLeast(0f) * 48f).dp
+internal fun luminaTileHeight() = (58f + (LocalConfiguration.current.fontScale - 1f).coerceAtLeast(0f) * 48f).dp
 
 internal data class LuminaPanelOption(val mark: Mark, val label: String, val enabled: Boolean = true,
                                      val selected: Boolean? = null, val action: () -> Unit)

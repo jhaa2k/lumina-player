@@ -70,7 +70,7 @@ internal val proBackupGroups = listOf(
         choice("popup_foreground", "Pop-up text and icons", "Auto", "Light", "Dark"),
         ProSetting("popup_tint", "Pop-up background color", 0) { it is Int && (it == 0 || it < 0) },
         ProSetting("overlay_accent", "Player accent", 0) { it is Int && (it in 0..3 || it < 0) },
-        number("overlay_tint", "Overlay tint", 0xFF171B1D.toInt(), Int.MIN_VALUE..-1),
+        ProSetting("overlay_tint", "Overlay tint", 0) { it is Int && (it == 0 || it < 0) },
         number("overlay_blur", "Backdrop blur", 0, 0..24),
         number("overlay_radius", "Transport radius", 32, 0..40),
         number("overlay_line", "Timeline thickness", 2, 1..6),

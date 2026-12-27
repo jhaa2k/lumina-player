@@ -1,18 +1,36 @@
 package com.lumina.player
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import java.util.Locale
+import kotlin.math.roundToInt
 
 internal val LocalLuminaRuler = staticCompositionLocalOf { true }
 
-/** Reference marks do not quantize sliders: the native control keeps its exact step and semantics. */
+internal fun luminaNumericValue(text: String, range: ClosedFloatingPointRange<Float>, steps: Int, displayScale: Float): Float? {
+    val raw = text.trim().replace(',', '.').toFloatOrNull()?.div(displayScale) ?: return null
+    if (!raw.isFinite() || raw !in range) return null
+    if (steps <= 0) return raw
+    val step = (range.endInclusive - range.start) / (steps + 1)
+    return (range.start + ((raw - range.start) / step).roundToInt() * step).coerceIn(range)
+}
+private fun displayNumber(value: Float) = String.format(Locale.ROOT, "%.2f", value).trimEnd('0').trimEnd('.')
+
+/** Native slider gestures, keyboard and accessibility with a 2dp rail and editable numeric value. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LuminaRulerSlider(
     value: Float,
@@ -22,19 +40,50 @@ internal fun LuminaRulerSlider(
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
     steps: Int = 0,
     onValueChangeFinished: (() -> Unit)? = null,
+    displayScale: Float = 1f,
+    unit: String = "",
 ) {
-    val tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) .62f else .30f)
+    val colors = MaterialTheme.colorScheme
+    val active = if (enabled) colors.primary else colors.onSurface.copy(alpha = .38f)
+    val inactive = colors.onSurface.copy(alpha = if (enabled) .26f else .12f)
+    val fraction = ((value - valueRange.start) / (valueRange.endInclusive - valueRange.start)).coerceIn(0f, 1f)
+    val ticks = LocalLuminaRuler.current
+    var editing by remember { mutableStateOf(false) }
+    var input by remember { mutableStateOf("") }
     Column(modifier.fillMaxWidth()) {
-        Slider(value = value, onValueChange = onValueChange, enabled = enabled,
-            valueRange = valueRange, steps = steps, onValueChangeFinished = onValueChangeFinished)
-        if (LocalLuminaRuler.current) {
-            Canvas(Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(7.dp)) {
-                for (index in 0..12) {
-                    val x = size.width * index / 12f
-                    val mark = if (index % 3 == 0) 6.dp else 3.dp
-                    drawLine(tint, Offset(x, 0f), Offset(x, mark.toPx()), 1.dp.toPx())
-                }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Slider(value = value.coerceIn(valueRange), onValueChange = onValueChange,
+                modifier = Modifier.weight(1f), enabled = enabled, valueRange = valueRange,
+                steps = steps, onValueChangeFinished = onValueChangeFinished,
+                thumb = { Box(Modifier.size(10.dp).background(active, CircleShape)) },
+                track = {
+                    Canvas(Modifier.fillMaxWidth().height(2.dp)) {
+                        val y = size.height / 2
+                        drawLine(inactive, Offset(0f,y), Offset(size.width,y), 2.dp.toPx(), StrokeCap.Round)
+                        drawLine(active, Offset(0f,y), Offset(size.width*fraction,y), 2.dp.toPx(), StrokeCap.Round)
+                    }
+                })
+            TextButton(onClick = { input = displayNumber(value * displayScale); editing = true }, enabled = enabled,
+                modifier = Modifier.widthIn(min = 48.dp).semantics { contentDescription = "Enter exact value" },
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)) {
+                Text(displayNumber(value * displayScale) + unit, style = MaterialTheme.typography.labelMedium)
             }
         }
+        if (ticks) Canvas(Modifier.fillMaxWidth().padding(start = 5.dp, end = 58.dp).height(5.dp)) {
+            for (index in 0..12) {
+                val x = size.width * index / 12f
+                drawLine(inactive, Offset(x, 0f), Offset(x, (if (index % 3 == 0) 5.dp else 2.dp).toPx()), 1.dp.toPx())
+            }
+        }
+    }
+    if (editing) {
+        val parsed = luminaNumericValue(input, valueRange, steps, displayScale)
+        AlertDialog(onDismissRequest = { editing = false }, title = { Text("Enter value") },
+            text = { OutlinedTextField(input, { input = it.take(18) }, singleLine = true,
+                label = { Text("${displayNumber(valueRange.start * displayScale)} – ${displayNumber(valueRange.endInclusive * displayScale)}$unit") },
+                keyboardOptions = KeyboardOptions(keyboardType = if (valueRange.start < 0f) KeyboardType.Text else KeyboardType.Decimal), isError = parsed == null) },
+            confirmButton = { TextButton(enabled = parsed != null, onClick = {
+                parsed?.let { onValueChange(it); onValueChangeFinished?.invoke(); editing = false }
+            }) { Text("Apply") } }, dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel") } })
     }
 }

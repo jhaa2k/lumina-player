@@ -17,7 +17,7 @@ internal data class LuminaControlOptions(
     val buffered: Boolean, val paused: Boolean, val hideSeconds: Int,
     val contrast: Boolean,
     val opacity: Int = 80, val quick: String = "Off",
-    val accent: Int = 0, val tint: Int = 0xFF171B1D.toInt(),
+    val accent: Int = 0, val tint: Int = 0,
     val blur: Int = 0, val radius: Int = 32, val skip: Boolean = true,
     val remaining: Boolean = false, val title: Boolean = true,
     val timeline: Int = 2, val thumb: Int = 4, val quick2: String = "Off",
@@ -34,7 +34,7 @@ internal fun luminaControlOptions(prefs: SharedPreferences) = LuminaControlOptio
     prefs.getBoolean("overlay_contrast", false),
     prefs.getInt("overlay_opacity", 80).coerceIn(0, 100),
     prefs.getString("overlay_quick", "Off") ?: "Off",
-    prefs.getInt("overlay_accent", 0), prefs.getInt("overlay_tint", 0xFF171B1D.toInt()),
+    prefs.getInt("overlay_accent", 0), prefs.getInt("overlay_tint", 0).let { if (it == 0xFF171B1D.toInt()) 0 else it },
     prefs.getInt("overlay_blur", 0).coerceIn(0, 24), prefs.getInt("overlay_radius", 32).coerceIn(0, 40),
     prefs.getBoolean("overlay_skip", true), prefs.getBoolean("overlay_remaining", false), prefs.getBoolean("overlay_title", true),
     prefs.getInt("overlay_line", 2).coerceIn(1, 6), prefs.getInt("overlay_thumb", 4).coerceIn(3, 9),
@@ -75,6 +75,7 @@ internal fun LuminaOverlaySettings(
     ControlSwitch("Keep controls visible while paused", options.paused) { onChange(options.copy(paused = it)) }
     ControlSwitch("High contrast overlay", options.contrast) { onChange(options.copy(contrast = it)) }
     Text("Overlay opacity · ${options.opacity}%")
+    Text("A contrast scrim keeps controls readable over bright or dark video.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     LuminaRulerSlider(options.opacity.toFloat(), { onChange(options.copy(opacity = it.toInt())) }, valueRange = 0f..100f)
     ControlSwitch("Show skip buttons", options.skip) { onChange(options.copy(skip = it)) }
     ControlSwitch("Show remaining time", options.remaining) { onChange(options.copy(remaining = it)) }
@@ -91,9 +92,10 @@ internal fun LuminaOverlaySettings(
         onChange(options.copy(accent = if (i == 4) options.accent.takeIf { it < 0 } ?: 0xFF8FE3FF.toInt() else i))
     }
     if (options.accent < 0) LuminaColorEditor(options.accent) { onChange(options.copy(accent = it)) }
-    var editTint by remember { mutableStateOf(false) }
-    TextButton(onClick = { editTint = !editTint }) { Text(if (editTint) "Close overlay color" else "Overlay background color") }
-    if (editTint) LuminaColorEditor(options.tint) { onChange(options.copy(tint = it)) }
+    LuminaPropertyDropdown("Overlay background", listOf("App theme", "Custom color"), if (options.tint == 0) 0 else 1) {
+        onChange(options.copy(tint = if (it == 0) 0 else options.tint.takeIf { it != 0 } ?: 0xFF202539.toInt()))
+    }
+    if (options.tint != 0) LuminaColorEditor(options.tint) { onChange(options.copy(tint = it)) }
     HorizontalDivider()
     LuminaPropertyDropdown("Quick launch shortcut 1", luminaQuickOptions, luminaQuickOptions.indexOf(options.quick)) { i ->
         val label = luminaQuickOptions[i]
@@ -163,7 +165,7 @@ internal fun LuminaPopupPreferences(style: LuminaPopupStyle, onChange: (LuminaPo
     LuminaPropertyDropdown("Text and icon color", foregrounds, foregrounds.indexOf(style.foreground)) {
         onChange(style.copy(foreground = foregrounds[it]))
     }
-    Text("Auto adjusts to solid panel colors. For transparent panels choose a readable text color.", style = MaterialTheme.typography.bodySmall)
+    Text("Auto balances text and icon contrast. Very transparent overlays gain a readability scrim.", style = MaterialTheme.typography.bodySmall)
     var preview by remember { mutableStateOf(false) }
     OutlinedButton(onClick = { preview = true }, modifier = Modifier.fillMaxWidth()) { Text("Preview pop-up") }
     if (preview) CompositionLocalProvider(LocalLuminaPopupStyle provides style) {

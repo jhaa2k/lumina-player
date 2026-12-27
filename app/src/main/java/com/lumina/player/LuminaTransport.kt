@@ -78,27 +78,30 @@ internal fun LuminaTransport(
     var dragOrigin by remember(player) { mutableLongStateOf(0L) }
     val context = LocalContext.current.applicationContext
     var previewFrame by remember(player, mediaUri) { mutableStateOf<Bitmap?>(null) }
-    var previewAt by remember(player, mediaUri) { mutableLongStateOf(-1L) }
     val dragging = dragFraction != null
     LaunchedEffect(player, mediaUri, dragging, seekPreviewEnabled) {
         previewFrame = null
-        previewAt = -1
         val uri = mediaUri ?: return@LaunchedEffect
         if (!dragging || !seekPreviewEnabled) return@LaunchedEffect
+        val session = LuminaSeekFrameSession(context, uri)
         var requested = -1L
-        while (dragFraction != null) {
-            val target = ((duration * (dragFraction ?: 0f)).toLong().coerceIn(0L, (duration - 1).coerceAtLeast(0L)) / 500L) * 500L
-            if (target != requested) {
-                requested = target
-                val frame = luminaSeekFrame(context, uri, target)
-                if (dragFraction != null) {
-                    previewFrame = frame
-                    previewAt = target
-                    if (frame != null) playerDebug(context, "Timeline preview decoded")
+        var refined = false
+        try {
+            while (dragFraction != null) {
+                val target = ((duration * (dragFraction ?: 0f)).toLong().coerceIn(0L, (duration - 1).coerceAtLeast(0L)) / 500L) * 500L
+                val precise = target == requested
+                if (target != requested || !refined) {
+                    requested = target
+                    refined = precise
+                    val frame = session.frame(target, precise)
+                    if (dragFraction != null && frame != null) {
+                        previewFrame = frame
+                        playerDebug(context, "Timeline preview decoded")
+                    }
                 }
+                delay(if (refined) 80L else 45L)
             }
-            delay(120L)
-        }
+        } finally { session.close() }
     }
     val reportActivity by rememberUpdatedState(onInteraction)
     val reportScrub by rememberUpdatedState(onScrubbingChanged)
@@ -139,12 +142,12 @@ internal fun LuminaTransport(
         return true
     }
     val interval = skipSeconds.coerceIn(1, 120) * 1000L
-    val scrim = Color.Black.copy(alpha = if (highContrast) .96f else opacity)
-    val pill = (if (highContrast) Color.Black else tint).copy(alpha = if (highContrast) .96f else opacity)
+    val scrim = Color.Black.copy(alpha = if (highContrast) .96f else opacity.coerceAtLeast(.76f))
+    val palette = luminaOverlayPalette(if (highContrast) Color.Black else tint, opacity, accent)
+    val pill = palette.fill
     val shape = RoundedCornerShape(radius.dp)
-    val centerBackground = if (!highContrast && opacity >= .65f) tint else Color.Black
-    val foreground = luminaReadableInk(centerBackground)
-    val centerAccent = luminaReadableAccent(accent, centerBackground)
+    val foreground = palette.ink
+    val centerAccent = palette.accent
     val timelineAccent = luminaReadableAccent(accent, Color.Black)
     Box(modifier.fillMaxSize()) {
         Row(
@@ -197,9 +200,12 @@ internal fun LuminaTransport(
                             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9)
                                 .clip(RoundedCornerShape(9.dp)).background(Color.Black.copy(alpha = .55f)),
                                 contentAlignment = Alignment.Center) {
-                                val frame = previewFrame?.takeIf { kotlin.math.abs(previewAt - preview) <= 1500L }
-                                if (frame != null) Image(frame.asImageBitmap(), contentDescription = "Seek frame preview",
-                                    modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                                val frame = previewFrame
+                                if (frame != null) {
+                                    LaunchedEffect(frame) { playerDebug(context, "Timeline thumbnail displayed") }
+                                    Image(frame.asImageBitmap(), contentDescription = "Seek frame preview",
+                                        modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                                }
                                 else LuminaMark(Mark.Clock, Color.White.copy(alpha = .65f), Modifier.size(20.dp))
                             }
                         }
@@ -218,7 +224,7 @@ internal fun LuminaTransport(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(luminaTransportTime(preview), color = Color.White, style = MaterialTheme.typography.labelMedium)
-                Text(if (duration <= 0) "--:--" else if (remaining) "−" + luminaTransportTime((duration - preview).coerceAtLeast(0)) else luminaTransportTime(duration), color = Color.White.copy(alpha = .85f),
+                Text(if (duration <= 0) "--:--" else if (remaining) "−" + luminaTransportTime((duration - preview).coerceAtLeast(0)) else luminaTransportTime(duration), color = Color.White,
                     modifier = Modifier.clickable(enabled = duration > 0, role = Role.Button,
                         onClickLabel = if (remaining) "Show total duration" else "Show remaining time") {
                         onToggleTime(); reportActivity()

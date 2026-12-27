@@ -284,6 +284,7 @@ wait_log 'Timeline seek committed:'
 second_seek=$(grep -F 'Timeline seek committed:' "$fixture/playback.log" | tail -1 | sed 's/.*committed: //')
 [[ "$first_seek" -gt "$second_seek" && "$second_seek" -gt 0 ]]
 wait_log 'Timeline preview decoded'
+wait_log 'Timeline thumbnail displayed'
 find_label 'Play'
 lock=$(node_center 'Lock controls')
 gear=$(node_center 'Playback options')

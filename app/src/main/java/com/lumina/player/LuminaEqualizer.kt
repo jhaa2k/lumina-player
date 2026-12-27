@@ -216,7 +216,7 @@ internal fun LuminaEqualizerSheet(session: LuminaEqSession? = null, onClose: () 
             var showSaved by remember { mutableStateOf(false) }
             val visiblePresets = curves.keys.toList() + customPreset + (if (showSaved) saved.keys else emptySet())
             LuminaPanelGrid(visiblePresets.map { preset ->
-                LuminaPanelOption(Mark.Equalizer, preset, selected = profile.preset == preset) {
+                LuminaPanelOption(luminaEqMark(preset), preset, selected = profile.preset == preset) {
                     val values = if (preset == customPreset) frequencies.indices.map { index ->
                         runCatching { prefs.getInt(luminaEqGainKey(index), 0) }.getOrDefault(0).coerceIn(-10, 10)
                     } else curves[preset] ?: saved[preset] ?: profile.gains
@@ -235,7 +235,6 @@ internal fun LuminaEqualizerSheet(session: LuminaEqSession? = null, onClose: () 
                 val level = profile.gains[index]
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val stack = maxWidth < 285.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f
-                    val gainLabel = "${if (level > 0) "+" else ""}$level dB"
                     val slider: @Composable (Modifier) -> Unit = { mod ->
                         LuminaRulerSlider(
                             value = level.toFloat(),
@@ -246,21 +245,19 @@ internal fun LuminaEqualizerSheet(session: LuminaEqSession? = null, onClose: () 
                                 session?.preview(profile)
                             },
                             onValueChangeFinished = { commit(profile) },
-                            valueRange = -10f..10f, steps = 19,
+                            valueRange = -10f..10f, steps = 19, unit = " dB",
                             modifier = mod.semantics { contentDescription = "$label gain" },
                         )
                     }
                     if (stack) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(label, style = MaterialTheme.typography.labelMedium)
-                            Text(gainLabel, style = MaterialTheme.typography.labelMedium)
                         }
                         slider(Modifier.fillMaxWidth())
                     } else Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(64.dp))
                         slider(Modifier.weight(1f))
-                        Text(gainLabel, style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(56.dp))
                     }
                 }
 
@@ -296,4 +293,12 @@ internal fun LuminaEqualizerSheet(session: LuminaEqSession? = null, onClose: () 
             deleting = false
         }) { Text("Delete") } }, dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } })
 
+}
+
+internal fun luminaEqMark(name: String): Mark = when (name) {
+    "Flat" -> Mark.EqFlat; "Bass" -> Mark.EqBass; "Voice" -> Mark.EqVoice
+    "Cinema" -> Mark.EqCinema; "Night" -> Mark.Moon; "Rock" -> Mark.EqRock
+    "Pop" -> Mark.EqPop; "Jazz" -> Mark.EqJazz; "Classical" -> Mark.EqClassical
+    "Treble" -> Mark.EqTreble; "Podcast" -> Mark.Headphones; "Custom" -> Mark.Equalizer
+    else -> Mark.Heart
 }

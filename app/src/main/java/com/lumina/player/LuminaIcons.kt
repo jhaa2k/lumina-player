@@ -21,7 +21,7 @@ internal enum class Mark {
     Play, Pause, File, Folder, Link, Home, Share, Moon, Settings, Search, Back, Expand, Collapse,
     Sound, Mute, Lock, Unlock, More, MoreVertical, Rotate, Grid, List, ChevronRight, ChevronDown,
     SkipBack, SkipForward, SeekBack, SeekForward, Captions, Brightness, Equalizer,
-    Queue, Download, Check, Close, Plus, Heart, Clock, PictureInPicture, Sort, Reset, Camera, Scissors, Info, Gesture, Headphones, Shuffle, Edit, Trash
+    Queue, Download, Check, Close, Plus, Heart, Clock, PictureInPicture, Sort, Reset, Camera, Scissors, Info, Gesture, Headphones, Shuffle, Edit, Trash, EqFlat, EqBass, EqVoice, EqCinema, EqRock, EqPop, EqJazz, EqClassical, EqTreble
 }
 
 /** Vector strokes in a 24-unit square; decorative because actionable icons have a labeled target. */
@@ -60,6 +60,16 @@ internal fun LuminaMark(mark: Mark, tint: Color, modifier: Modifier = Modifier.s
             path(4,9, 8,9, 13,5, 13,19, 8,15, 4,15, closed = true)
         }
         when (mark) {
+            Mark.EqFlat -> path(3,12,21,12)
+            Mark.EqBass -> { path(3,18,7,7,11,11,15,17,21,19); path(3,21,21,21) }
+            Mark.EqVoice -> { box(9,3,6,12,3); arc(6,7,12,11,0f,180f); path(12,18,12,22); path(8,22,16,22) }
+            Mark.EqCinema -> { box(3,5,18,14); path(7,5,7,19); path(17,5,17,19); path(10,9,15,12,10,15,closed=true) }
+            Mark.EqRock -> path(13,2,5,14,11,14,10,22,19,10,13,10,closed=true)
+            Mark.EqPop -> { path(8,16,8,5,20,3,20,14); circle(5,17,3); circle(17,15,3) }
+            Mark.EqJazz -> { path(6,4,6,15,9,19,14,19,17,15,17,9,21,9,21,13,17,13); dot(10,7); dot(10,11) }
+            Mark.EqClassical -> { path(4,3,4,21,20,21,20,3,closed=true); path(8,3,8,21); path(12,3,12,21); path(16,3,16,21); path(6,3,6,12); path(14,3,14,12); path(18,3,18,12) }
+            Mark.EqTreble -> { path(3,19,9,17,13,11,17,6,21,4); path(16,4,21,4,21,9) }
+
             Mark.Shuffle -> { path(4,7, 8,7, 16,17, 20,17); path(17,14, 20,17, 17,20); path(4,17, 8,17, 11,13); path(13,11, 16,7, 20,7); path(17,4, 20,7, 17,10) }
             Mark.Edit -> { path(5,16, 15,6, 19,10, 9,20, 4,21, 5,16, closed = true); path(13,8,17,12) }
             Mark.Trash -> { path(4,6,20,6); path(9,6,9,3,15,3,15,6); path(6,6,7,21,17,21,18,6); path(10,10,10,17); path(14,10,14,17) }
