@@ -22,7 +22,7 @@ internal suspend fun luminaSeekFrame(context: Context, uri: Uri, ms: Long): Bitm
                 retriever.setDataSource(context, uri)
                 val timeUs = ms.coerceIn(0L, Long.MAX_VALUE / 1000) * 1000
                 if (Build.VERSION.SDK_INT >= 27) {
-                    retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 320, 180)
+                    retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST, 320, 180)
                 } else {
                     val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toLongOrNull() ?: 0
                     val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toLongOrNull() ?: 0

@@ -92,6 +92,12 @@ Cleaner mirrored volume and brightness indicators: flat tick marks, solid labels
 - External subtitles: precise ±50/250ms, selectable ±2/10/60s range, exact millisecond input and reset. Audio/video resync reinitializes the decoders at the current position, preserves play/pause, and does not modify files. Manual signed audio offsets and embedded subtitle offsets remain unsupported.
 - Flat edge dial styling and Aurora palette retained. Offline-only. CI exercises backup round trips on Android 11, playback and upgrade tests.
 
+### v0.7.5
+- Lock and unlock share the player's existing overlay tint, opacity and corner radius. All touch targets remain 48 dp.
+- Drag either way on the timeline: a clamped, thumb-following card displays a locally decoded preview, timestamp and signed offset. The video seeks only when released; unsupported frame extraction still displays time.
+- Filled, borderless settings/option controls, filled library tabs and search, and adaptive video/folder grid columns preserve the Aurora palette. Sort, all seven filter groups and library display options use spaced arrowless dropdowns with full labels and selected values.
+- Existing arrowless property choices, offline operation and signing identity are preserved.
+
 ### v0.7.4
 - Only previously horizontally scrolling property choice strips are now compact, arrowless, full-width dropdown selectors: Settings, gesture options, player controls and shortcuts, pop-up styles, speed and timer presets, video angle, captions and palette presets. Current value and selected check are visible, with disabled choices preserved.
 - Color wheel/HEX, numeric sliders, switches, navigation tabs, playback action rows, equalizer grid, and library action/choice grids remain unchanged.

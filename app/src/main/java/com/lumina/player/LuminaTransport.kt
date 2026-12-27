@@ -9,7 +9,6 @@ import androidx.compose.ui.draw.clip
 import android.net.Uri
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.focusable
@@ -76,9 +75,10 @@ internal fun LuminaTransport(
     var duration by remember(player) { mutableLongStateOf(player.duration.coerceAtLeast(0L)) }
     var seekable by remember(player) { mutableStateOf(false) }
     var dragFraction by remember(player) { mutableStateOf<Float?>(null) }
+    var dragOrigin by remember(player) { mutableLongStateOf(0L) }
     val context = LocalContext.current.applicationContext
-    var previewFrame by remember(player) { mutableStateOf<Bitmap?>(null) }
-    var previewAt by remember(player) { mutableLongStateOf(-1L) }
+    var previewFrame by remember(player, mediaUri) { mutableStateOf<Bitmap?>(null) }
+    var previewAt by remember(player, mediaUri) { mutableLongStateOf(-1L) }
     val dragging = dragFraction != null
     LaunchedEffect(player, mediaUri, dragging, seekPreviewEnabled) {
         previewFrame = null
@@ -94,6 +94,7 @@ internal fun LuminaTransport(
                 if (dragFraction != null) {
                     previewFrame = frame
                     previewAt = target
+                    if (frame != null) playerDebug(context, "Timeline preview decoded")
                 }
             }
             delay(120L)
@@ -149,7 +150,6 @@ internal fun LuminaTransport(
         Row(
             Modifier.align(Alignment.Center)
                 .background(pill, shape)
-                .border(1.dp, foreground.copy(alpha = .18f), shape)
                 .padding(horizontal = if (compact) 4.dp else 8.dp, vertical = 3.dp),
             horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -185,17 +185,31 @@ internal fun LuminaTransport(
             val progress = if (duration > 0) (position.toDouble() / duration).toFloat().coerceIn(0f, 1f) else 0f
             val buffer = if (duration > 0) (buffered.toDouble() / duration).toFloat().coerceIn(0f, 1f) else 0f
             val preview = dragFraction?.let { (duration * it.toDouble()).roundToLong() } ?: position
-            if (dragFraction != null && seekPreviewEnabled) {
-                Column(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 6.dp)
-                    .clip(RoundedCornerShape(12.dp)).background(Color(0xE6141926)).padding(6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    previewFrame?.takeIf { kotlin.math.abs(previewAt - preview) <= 2000L }?.let { frame ->
-                        Image(frame.asImageBitmap(), contentDescription = "Seek frame preview",
-                            modifier = Modifier.width(if (compact) 96.dp else 140.dp).aspectRatio(16f / 9).clip(RoundedCornerShape(8.dp)),
-                            contentScale = ContentScale.Fit)
+            dragFraction?.let { drag ->
+                // Position follows the actual thumb, keeping the complete preview on screen.
+                BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 5.dp)) {
+                    val cardWidth = (if (compact) 120.dp else 160.dp).coerceAtMost(maxWidth)
+                    val offset = luminaPreviewOffset(maxWidth.value, cardWidth.value, drag, 9f).dp
+                    Column(Modifier.absoluteOffset(x = offset).width(cardWidth)
+                        .clip(RoundedCornerShape(14.dp)).background(pill).padding(5.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        if (seekPreviewEnabled) {
+                            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9)
+                                .clip(RoundedCornerShape(9.dp)).background(Color.Black.copy(alpha = .55f)),
+                                contentAlignment = Alignment.Center) {
+                                val frame = previewFrame?.takeIf { kotlin.math.abs(previewAt - preview) <= 1500L }
+                                if (frame != null) Image(frame.asImageBitmap(), contentDescription = "Seek frame preview",
+                                    modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                                else LuminaMark(Mark.Clock, Color.White.copy(alpha = .65f), Modifier.size(20.dp))
+                            }
+                        }
+                        Text(luminaTransportTime(preview), color = foreground,
+                            style = MaterialTheme.typography.labelMedium, modifier = Modifier.semantics { contentDescription = "Seek preview time" })
+                        val delta = preview - dragOrigin
+                        Text((if (delta < 0) "−" else "+") + luminaTransportTime(kotlin.math.abs(delta)),
+                            color = centerAccent, style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.semantics { contentDescription = "Seek time difference" })
                     }
-                    Text(luminaTransportTime(preview), color = Color.White,
-                        style = MaterialTheme.typography.labelMedium, modifier = Modifier.semantics { contentDescription = "Seek preview time" })
                 }
             }
             if (showTime) Row(
@@ -215,10 +229,11 @@ internal fun LuminaTransport(
                 fraction = dragFraction ?: progress,
                 buffer = buffer,
                 enabled = seekable,
-                ticks = showTicks,
+                ticks = showTicks, dragging = dragging,
                 accent = timelineAccent, lineDp = lineDp, thumbDp = thumbDp,
                 stateText = if (duration > 0) "${luminaTransportTime(preview)} of ${luminaTransportTime(duration)}" else "Unavailable",
                 onStart = { value ->
+                    dragOrigin = player.currentPosition.coerceAtLeast(0L)
                     dragFraction = value
                     reportScrub(true)
                     reportActivity()
@@ -226,7 +241,9 @@ internal fun LuminaTransport(
                 onMove = { value -> dragFraction = value; reportActivity() },
                 onEnd = { value, commit ->
                     dragFraction = null
-                    if (commit) seek((duration * value.toDouble()).roundToLong())
+                    if (commit && seek((duration * value.toDouble()).roundToLong())) {
+                        playerDebug(context, "Timeline seek committed: " + (duration * value.toDouble()).roundToLong())
+                    }
                     reportScrub(false)
                     reportActivity()
                 },
@@ -254,6 +271,7 @@ private fun LuminaSeekTimeline(
     buffer: Float,
     enabled: Boolean,
     ticks: Boolean,
+    dragging: Boolean,
     accent: Color,
     stateText: String,
     lineDp: Int, thumbDp: Int,
@@ -330,7 +348,7 @@ private fun LuminaSeekTimeline(
                 )
             }
         }
-        if (enabled) drawCircle(accent, radius = thumbDp.dp.toPx(), center = point(fraction))
+        if (enabled) drawCircle(accent, radius = (thumbDp + if (dragging) 2 else 0).dp.toPx(), center = point(fraction))
     }
 }
 
@@ -341,4 +359,13 @@ private fun luminaTransportTime(ms: Long): String {
     val seconds = total % 60
     return if (hours > 0) String.format(Locale.ROOT, "%d:%02d:%02d", hours, minutes, seconds)
     else String.format(Locale.ROOT, "%02d:%02d", minutes, seconds)
+}
+
+/** Left edge of the preview, in the same coordinate space as the seek canvas. */
+internal fun luminaPreviewOffset(width: Float, cardWidth: Float, fraction: Float, inset: Float): Float {
+    val safeWidth = width.coerceAtLeast(0f)
+    val card = cardWidth.coerceIn(0f, safeWidth)
+    val pad = inset.coerceIn(0f, safeWidth / 2f)
+    return (pad + (safeWidth - 2f * pad) * fraction.coerceIn(0f, 1f) - card / 2f)
+        .coerceIn(0f, safeWidth - card)
 }

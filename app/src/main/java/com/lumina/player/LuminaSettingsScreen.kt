@@ -2,7 +2,6 @@ package com.lumina.player
 
 import android.content.SharedPreferences
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
@@ -128,6 +127,7 @@ internal fun LuminaSettingsScreen(
                             LuminaChoices("Layout", listOf("List", "Grid"), if (grid) 1 else 0) { setGrid(it == 1) }
                             if (grid) LuminaChoices("Grid columns", listOf("2", "3", "4"),
                                 prefs.getInt("library_grid_columns", 2).coerceIn(2, 4) - 2) { number("library_grid_columns", it + 2) }
+                            if (grid) Text("Columns adapt to narrow screens and larger text.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                             val order = luminaVideoOrder(prefs.getString("library_sort", "Recent"))
                             LuminaChoices("Sort videos by", VideoOrder.entries.map { it.label }, order.ordinal) {
                                 val chosen = VideoOrder.entries[it]
@@ -217,8 +217,7 @@ private fun LuminaCategoryTile(entry: LuminaPage, modifier: Modifier, onOpen: ()
             role = Role.Button
             onClick { onOpen(); true }
         },
-        color = colors.surface, shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .55f)),
+        color = colors.surface, shape = RoundedCornerShape(18.dp),
     ) {
         Row(Modifier.heightIn(min = 58.dp).padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -244,17 +243,14 @@ private fun LuminaChoices(title: String, labels: List<String>, selected: Int, ch
 
 @Composable
 private fun LuminaSection(content: @Composable ColumnScope.() -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(14.dp), color = colors.surface,
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .55f)), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
-    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
 }
 
 @Composable
 private fun LuminaToggle(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-        .toggleable(value, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onChange),
+        .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp))
+        .toggleable(value, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onChange).padding(horizontal = 12.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         Switch(value, onCheckedChange = null)
@@ -263,7 +259,9 @@ private fun LuminaToggle(label: String, value: Boolean, onChange: (Boolean) -> U
 
 @Composable
 private fun LuminaSettingAction(label: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp))
+        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         LuminaMark(Mark.ChevronRight, MaterialTheme.colorScheme.onSurfaceVariant)

@@ -1,6 +1,5 @@
 package com.lumina.player
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -38,9 +37,8 @@ internal fun LuminaPropertyDropdown(
                 contentDescription = "Select $label"
                 stateDescription = current
             },
-            shape = RoundedCornerShape(12.dp),
-            color = colors.surfaceVariant.copy(alpha = .38f),
-            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .6f)),
+            shape = RoundedCornerShape(16.dp),
+            color = colors.surfaceVariant.copy(alpha = .65f),
         ) {
             val valueColor = if (enabled) colors.primary else colors.onSurfaceVariant.copy(alpha = .55f)
             val value: @Composable () -> Unit = {

@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      IS_RELEASE: ${{ github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish signed Lumina Player v0.7.4')) }}
+      IS_RELEASE: ${{ github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish signed Lumina Player v0.7.5')) }}
     steps:
       - name: Check release signing configuration
         if: github.event_name != 'pull_request'
@@ -112,7 +112,7 @@ jobs:
           if [[ "$IS_RELEASE" == true ]]; then
             version=$(sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p" "$RUNNER_TEMP/lumina-badging.txt")
             intended_tag="$GITHUB_REF_NAME"
-            if [[ "$GITHUB_REF_TYPE" == branch ]]; then intended_tag=v0.7.4; fi
+            if [[ "$GITHUB_REF_TYPE" == branch ]]; then intended_tag=v0.7.5; fi
             if [[ "$intended_tag" != "v$version" ]]; then
               echo "::error::Tag $GITHUB_REF_NAME does not match APK version v$version."
               exit 1
@@ -156,7 +156,7 @@ jobs:
 
   release:
     name: Publish tagged release
-    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish signed Lumina Player v0.7.4'))
+    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish signed Lumina Player v0.7.5'))
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -177,5 +177,5 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             gh release create "$GITHUB_REF_NAME" dist/lumina-player.apk dist/SHA256SUMS.txt --verify-tag --generate-notes
           else
-            gh release create v0.7.4 dist/lumina-player.apk dist/SHA256SUMS.txt --target "$GITHUB_SHA" --latest --title "Lumina Player 0.7.4" --notes "Signed in-place update for v0.6.2 and later with the existing signer. Arrowless dropdown selectors replace horizontally scrolling property choices; action rows, sliders, grids and the original Aurora theme remain. Includes flat brightness/volume indicators, all eight library sort modes with direction and folder sort backup, display settings restoration, responsive accessible option groups, external subtitle fine/coarse sync, and a decoder resync action. Manual audio delay and embedded subtitle timing offsets are not implemented. No internet permission. See docs/0.7.0-upgrade.md for remaining features and platform limits."
+            gh release create v0.7.5 dist/lumina-player.apk dist/SHA256SUMS.txt --target "$GITHUB_SHA" --latest --title "Lumina Player 0.7.5" --notes "Signed in-place update for v0.6.2 and later with the existing signer. Linked translucent lock/unlock controls, thumb-following frame preview with signed time delta, filled option panels, spaced Sort/Filters dropdowns, and adaptive Home/Settings layouts. Arrowless dropdown selectors replace horizontally scrolling property choices; action rows, sliders, grids and the original Aurora theme remain. Includes flat brightness/volume indicators, all eight library sort modes with direction and folder sort backup, display settings restoration, responsive accessible option groups, external subtitle fine/coarse sync, and a decoder resync action. Manual audio delay and embedded subtitle timing offsets are not implemented. No internet permission. See docs/0.7.0-upgrade.md for remaining features and platform limits."
           fi

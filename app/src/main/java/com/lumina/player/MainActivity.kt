@@ -698,11 +698,13 @@ private fun Library(mode: Int, recent: RecentVideo?, library: ProLibraryStore, b
                 }
                 if (!selecting) ActionMark(Mark.Settings, "Library settings", colors.onSurface) { showTheme = true }
             }
-            if (searching) OutlinedTextField(value = query, onValueChange = { query = it.take(120) }, singleLine = true,
+            if (searching) TextField(value = query, onValueChange = { query = it.take(120) }, singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { rememberSearch(); focus.clearFocus() }),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                label = { Text("Search videos and folders") }, shape = RoundedCornerShape(16.dp),
+                label = { Text("Search videos and folders") }, shape = RoundedCornerShape(18.dp),
+                colors = TextFieldDefaults.colors(focusedContainerColor = colors.surfaceVariant, unfocusedContainerColor = colors.surface,
+                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
                 trailingIcon = if (query.isNotEmpty()) {{ ActionMark(Mark.Close, "Clear search", colors.onSurface) { query = "" } }} else null)
             if (searching && query.isBlank() && !incognito && recentSearches.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
@@ -737,7 +739,7 @@ private fun Library(mode: Int, recent: RecentVideo?, library: ProLibraryStore, b
             )
             key(tab, folder) {
                 LazyVerticalGrid(
-                    columns = GridCells.Fixed(if (grid) gridColumns else 1),
+                    columns = GridCells.Fixed(if (grid) luminaReadableGridColumns(gridColumns, LocalConfiguration.current.screenWidthDp, LocalConfiguration.current.fontScale) else 1),
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(if (folderPage && !grid) 0.dp else if (compact) 6.dp else 10.dp),
@@ -813,7 +815,9 @@ private fun Library(mode: Int, recent: RecentVideo?, library: ProLibraryStore, b
                 LibraryPicks("Direction", listOf("Ascending", "Descending"), if (descending) 1 else 0) { descending = it == 1; toggle("library_sort_desc", descending) }
             }
             "filter" -> {
-                TextButton(onClick = { resetFilters(); showHidden = false }) { Text("Reset filters") }
+                FilledTonalButton(onClick = { resetFilters(); showHidden = false }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    LuminaMark(Mark.Reset, colors.onSecondaryContainer, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Reset filters")
+                }
                 LibrarySwitch("Show hidden folders", showHidden) { showHidden = it }
                 (listOf(LibraryFacet.Shape) + LibraryFacet.entries.filterNot { it == LibraryFacet.Shape }).forEach { facet ->
                     LibraryPicks(facet.label, facet.choices.toList(), filters.getValue(facet)) { setFacet(facet, it) }
@@ -923,23 +927,14 @@ private fun LibrarySheet(title: String, onDismiss: () -> Unit, content: @Composa
                 ActionMark(Mark.Close, "Close $title", MaterialTheme.colorScheme.onSurface, onDismiss)
             }
             Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp), content = content)
+                verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LibraryPicks(title: String, choices: List<String>, selected: Int, choose: (Int) -> Unit) {
-    Column {
-        Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            choices.forEachIndexed { index, label ->
-                FilterChip(selected = index == selected, onClick = { choose(index) }, label = { Text(label) },
-                    modifier = Modifier.heightIn(min = 48.dp))
-            }
-        }
-    }
+    LuminaPropertyDropdown(title, choices, selected, onSelect = choose)
 }
 
 @Composable
@@ -978,12 +973,13 @@ private fun LibraryNavigation(
             listOf("Folders", "Videos").forEachIndexed { index, title ->
                 val checked = selected == index
                 Box(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
+                    .clip(RoundedCornerShape(22.dp))
                     .selectable(checked, role = androidx.compose.ui.semantics.Role.Tab, onClick = { onTab(index) })
-                    .padding(horizontal = 9.dp), contentAlignment = Alignment.Center) {
-                    Text(title, style = MaterialTheme.typography.labelLarge,
-                        color = if (checked) colors.primary else colors.onSurfaceVariant)
-                    if (checked) Box(Modifier.align(Alignment.BottomCenter).width(28.dp).height(2.dp)
-                        .clip(RoundedCornerShape(3.dp)).background(colors.primary))
+                    .padding(horizontal = 3.dp), contentAlignment = Alignment.Center) {
+                    Text(title, modifier = Modifier.clip(RoundedCornerShape(20.dp))
+                        .background(if (checked) colors.primaryContainer else Color.Transparent)
+                        .padding(horizontal = 10.dp, vertical = 8.dp), style = MaterialTheme.typography.labelLarge,
+                        color = if (checked) colors.onPrimaryContainer else colors.onSurfaceVariant)
                 }
             }
         }
@@ -997,7 +993,7 @@ private fun LibraryNavigation(
         }
     }
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-        val combined = !showTabs || !showFilters || (maxWidth >= 368.dp && fontScale <= 1.15f)
+        val combined = !showTabs || !showFilters || (maxWidth >= 388.dp && fontScale <= 1.15f)
         Column {
             if (combined) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1028,7 +1024,7 @@ private fun LibrarySlimChip(label: String, selected: Boolean, onClick: () -> Uni
             .background(if (selected) colors.primaryContainer else colors.surfaceVariant)
             .padding(horizontal = 10.dp, vertical = 5.dp),
             color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
-            style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            style = MaterialTheme.typography.labelMedium, maxLines = 2)
     }
 }
 
@@ -1042,7 +1038,7 @@ private fun LibraryResumeCard(recent: RecentVideo, video: Video?, thumbnails: Bo
     }
     val remaining = if (recent.duration > 0) " · ${fmt((recent.duration - recent.position).coerceAtLeast(0))} left" else ""
     Card(onClick = onClick, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-        shape = RoundedCornerShape(13.dp), colors = CardDefaults.cardColors(containerColor = colors.surface, contentColor = colors.onSurface)) {
+        shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = colors.primaryContainer.copy(alpha = .50f), contentColor = colors.onSurface)) {
         Row(Modifier.fillMaxWidth().padding(9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(Modifier.size(86.dp, 52.dp).clip(RoundedCornerShape(8.dp)).background(colors.primaryContainer), contentAlignment = Alignment.Center) {
                 val picture = bitmap
@@ -1172,8 +1168,7 @@ private fun LibraryVideoCard(v: Video, grid: Boolean, compact: Boolean, thumbnai
         else ActionMark(Mark.More, "Details for ${v.name}", colors.onSurfaceVariant, onDetails)
     }
     Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
-        color = if (selected) colors.primaryContainer else colors.surface,
-        border = if (selected) androidx.compose.foundation.BorderStroke(1.dp, colors.primary) else null) {
+        color = if (selected) colors.primaryContainer else colors.surface) {
         Column(Modifier.fillMaxWidth().then(Modifier.luminaVideoClick(onOpen, onSelect))) {
             if (grid && thumbnails) VideoArtwork(v, showDuration = badge, watched = watched, isNew = isNew)
             if (grid) {
@@ -1205,7 +1200,7 @@ private fun displayVideoName(ctx: Context, uri: Uri): String = runCatching {
 private fun SourceTile(label: String, mark: Mark, modifier: Modifier, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(onClick = onClick, modifier = modifier.heightIn(min = 58.dp), shape = RoundedCornerShape(15.dp),
-        color = colors.surface, border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant)) {
+        color = colors.surface) {
         Row(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(colors.primaryContainer), contentAlignment = Alignment.Center) {
@@ -1412,7 +1407,7 @@ private tailrec fun playerActivity(context: Context): ComponentActivity? = when 
     else -> null
 }
 
-private fun playerDebug(context: Context, event: String) {
+internal fun playerDebug(context: Context, event: String) {
     if (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
         android.util.Log.d("LuminaPlayback", event)
     }
@@ -1881,7 +1876,7 @@ private fun PlayerScreen(
                         ActionMark(quickIcon(label), label, luminaReadableAccent(playerAccent, Color.Black)) { openQuick(label) }
                     }
                     if (!narrowToolbar) ActionMark(Mark.Rotate, "Rotate video or screen", Color.White) { showRotate = true }
-                    ActionMark(Mark.Lock, "Lock controls", Color.White) { setTouchLock(true) }
+                    LuminaTouchLock(false, Color(controls.tint), controls.opacity / 100f, controls.radius, highContrast) { setTouchLock(true) }
                     if (!narrowToolbar) ActionMark(if (immersive) Mark.Collapse else Mark.Expand, if (immersive) "Exit fullscreen" else "Fullscreen", Color.White) { immersive = !immersive }
                     ActionMark(Mark.Settings, "Playback options", Color.White) { showOverlay(); showPlayerMenu = true }
                 }
@@ -1900,11 +1895,8 @@ private fun PlayerScreen(
             }
         }
         if (locked && !pip) {
-            Surface(
-                modifier = Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp),
-                color = Color(0xDB172019), contentColor = Color.White, shape = RoundedCornerShape(24.dp),
-            ) {
-                ActionMark(Mark.Unlock, "Unlock controls", Color.White) { setTouchLock(false) }
+            Box(Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp)) {
+                LuminaTouchLock(true, Color(controls.tint), controls.opacity / 100f, controls.radius, highContrast) { setTouchLock(false) }
             }
         }
         if (playbackFailed && !locked && !pip) {
@@ -2050,4 +2042,24 @@ private fun PlayerScreen(
     if (showEq && !pip) LuminaEqualizerSheet(eq) { showEq = false }
     }
     }
+}
+
+/** Lock and unlock use exactly the same linked player-control fill, opacity and radius. */
+@Composable
+private fun LuminaTouchLock(locked: Boolean, tint: Color, opacity: Float, radius: Int, highContrast: Boolean, action: () -> Unit) {
+    val background = if (highContrast) Color.Black else tint
+    val alpha = if (highContrast) .96f else opacity.coerceIn(0f, 1f)
+    val ink = luminaReadableInk(if (alpha >= .65f) background else Color.Black)
+    Box(contentAlignment = Alignment.Center) {
+        Box(Modifier.size(38.dp).clip(RoundedCornerShape(radius.coerceIn(8, 32).dp))
+            .background(background.copy(alpha = alpha)))
+        ActionMark(if (locked) Mark.Unlock else Mark.Lock, if (locked) "Unlock controls" else "Lock controls", ink, action)
+    }
+}
+
+/** Requested column count is a maximum; keep cards readable on narrow phones or large type. */
+internal fun luminaReadableGridColumns(requested: Int, screenDp: Int, fontScale: Float): Int {
+    val width = screenDp.coerceIn(0, 980) - 32
+    val minCard = 106f * fontScale.coerceAtLeast(1f)
+    return ((width + 10) / (minCard + 10)).toInt().coerceIn(1, requested.coerceIn(2, 4))
 }

@@ -298,8 +298,7 @@ internal fun LuminaPanelTile(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(13.dp),
-        color = if (emphasized) colors.primary.copy(alpha = .18f) else ink.copy(alpha = .075f),
-        border = BorderStroke(1.dp, if (emphasized) colors.primary else ink.copy(alpha = .14f)),
+        color = if (emphasized) colors.primary.copy(alpha = .25f) else ink.copy(alpha = .10f),
     ) {
         Column(
             Modifier.heightIn(min = luminaTileHeight()).then(action).padding(horizontal = 6.dp, vertical = 5.dp),

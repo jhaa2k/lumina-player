@@ -3,7 +3,6 @@ package com.lumina.player
 import android.content.SharedPreferences
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -119,6 +118,7 @@ private fun ControlSwitch(label: String, enabled: Boolean, update: (Boolean) -> 
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LuminaOverlayDialog(options: LuminaControlOptions, onChange: (LuminaControlOptions) -> Unit, onClose: () -> Unit) {
     var panel by remember { mutableIntStateOf(0) }
@@ -126,8 +126,8 @@ internal fun LuminaOverlayDialog(options: LuminaControlOptions, onChange: (Lumin
     LaunchedEffect(panel) { scroll.scrollTo(0) }
     LuminaAlertDialog(onDismissRequest = onClose, title = { Text("Customize player") }, text = {
         Column(Modifier.heightIn(max = 400.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Controls", "Pop-ups").forEachIndexed { i, label -> FilterChip(panel == i, { panel = i }, { Text(label) }) }
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf("Controls", "Pop-ups").forEachIndexed { i, label -> FilterChip(panel == i, { panel = i }, { Text(label) }, modifier = Modifier.heightIn(min = 48.dp), border = null, colors = FilterChipDefaults.filterChipColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, selectedContainerColor = MaterialTheme.colorScheme.primaryContainer)) }
             }
             Column(Modifier.weight(1f, fill = false).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (panel == 0) LuminaOverlaySettings(options, onChange) else LuminaPopupPreferences(options.popup) { onChange(options.copy(popup = it)) }

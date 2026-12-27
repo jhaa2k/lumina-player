@@ -5,7 +5,6 @@ import android.content.SharedPreferences
 import android.media.audiofx.Equalizer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -227,31 +226,44 @@ internal fun LuminaEqualizerSheet(session: LuminaEqSession? = null, onClose: () 
             if (saved.isNotEmpty()) TextButton(onClick = { showSaved = !showSaved }) {
                 Text(if (showSaved) "Hide saved presets" else "Show saved presets (${saved.size})")
             }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 TextButton(onClick = { name = ""; naming = true }, enabled = saved.size < 50) { Text("Save preset") }
                 TextButton(onClick = { deleting = true }, enabled = profile.preset in saved) { Text("Delete preset") }
             }
             for ((index, frequency) in frequencies.withIndex()) {
                 val label = when (index) { 3 -> "3.6 kHz"; 4 -> "14 kHz"; else -> "$frequency Hz" }
                 val level = profile.gains[index]
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(56.dp))
-                    LuminaRulerSlider(
-                        value = level.toFloat(),
-                        onValueChange = { f ->
-                            profile = profile.copy(preset = customPreset,
-                                gains = profile.gains.toMutableList().apply { this[index] = f.roundToInt() })
-                            pending = true
-                            session?.preview(profile)
-                        },
-                        onValueChangeFinished = { commit(profile) },
-                        valueRange = -10f..10f, steps = 19,
-                        modifier = Modifier.weight(1f).semantics { contentDescription = "$label gain" },
-                    )
-                    Text("${if (level > 0) "+" else ""}$level dB", style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.width(46.dp), maxLines = 2)
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val stack = maxWidth < 285.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f
+                    val gainLabel = "${if (level > 0) "+" else ""}$level dB"
+                    val slider: @Composable (Modifier) -> Unit = { mod ->
+                        LuminaRulerSlider(
+                            value = level.toFloat(),
+                            onValueChange = { f ->
+                                profile = profile.copy(preset = customPreset,
+                                    gains = profile.gains.toMutableList().apply { this[index] = f.roundToInt() })
+                                pending = true
+                                session?.preview(profile)
+                            },
+                            onValueChangeFinished = { commit(profile) },
+                            valueRange = -10f..10f, steps = 19,
+                            modifier = mod.semantics { contentDescription = "$label gain" },
+                        )
+                    }
+                    if (stack) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(label, style = MaterialTheme.typography.labelMedium)
+                            Text(gainLabel, style = MaterialTheme.typography.labelMedium)
+                        }
+                        slider(Modifier.fillMaxWidth())
+                    } else Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(64.dp))
+                        slider(Modifier.weight(1f))
+                        Text(gainLabel, style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(56.dp))
+                    }
                 }
+
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = {

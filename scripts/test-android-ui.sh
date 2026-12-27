@@ -178,8 +178,18 @@ find_label 'Rename video'
 tap_label 'Cancel'
 echo 'Verified: multi-selection and rename dialog available for local videos'
 adb exec-out screencap -p > dist/screenshots/06-folder-library.png
+tap_label 'Sort'
+tap_label 'Select Sort videos by'
+tap_label 'Name'
+tap_label 'Select Direction'
+tap_label 'Descending'
+adb exec-out screencap -p > dist/screenshots/14-sort-dropdowns.png
+tap_label 'Close Sort library'
+adb shell run-as com.lumina.player cat shared_prefs/lumina.xml | grep -F '<string name="library_sort">Name</string>'
 tap_label 'Filters'
+tap_label 'Select Orientation'
 tap_label 'Portrait'
+adb exec-out screencap -p > dist/screenshots/15-filter-dropdowns.png
 tap_label 'Close Library filters'
 find_label 'library-portrait.mp4'
 if node_center 'library-landscape.mp4' >/dev/null 2>&1; then
@@ -234,7 +244,21 @@ wait_log 'Gesture seek committed'
 # uiautomator waits for accessibility idle, which can exceed three seconds on CI.
 adb shell "input tap $((w / 4)) $((h / 2)); sleep 0.65; input tap $((w / 2)) $((h * 48 / 100))"
 find_label 'Play'
-node_center 'Seek timeline'
+read -r seek_x seek_y <<< "$(node_center 'Seek timeline')"
+# Drag forward then back on the actual timeline; preview decoding must not seek playback until release.
+adb shell input swipe "$((w / 5))" "$seek_y" "$((w * 3 / 4))" "$seek_y" 2400 &
+drag_pid=$!
+sleep 1.4
+adb exec-out screencap -p > dist/screenshots/13-seek-preview.png
+wait "$drag_pid"
+wait_log 'Timeline seek committed:'
+first_seek=$(grep -F 'Timeline seek committed:' "$fixture/playback.log" | tail -1 | sed 's/.*committed: //')
+adb shell input swipe "$((w * 3 / 4))" "$seek_y" "$((w / 4))" "$seek_y" 2200
+wait_log 'Timeline seek committed:'
+second_seek=$(grep -F 'Timeline seek committed:' "$fixture/playback.log" | tail -1 | sed 's/.*committed: //')
+[[ "$first_seek" -gt "$second_seek" && "$second_seek" -gt 0 ]]
+wait_log 'Timeline preview decoded'
+find_label 'Play'
 lock=$(node_center 'Lock controls')
 gear=$(node_center 'Playback options')
 rotate=$(node_center 'Rotate video or screen')
