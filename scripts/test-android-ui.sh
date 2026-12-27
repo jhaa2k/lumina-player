@@ -108,7 +108,7 @@ adb shell wm size reset
 adb shell settings put system font_scale 1.0
 start_intent -a android.intent.action.MAIN
 find_label 'Open file'
-tap_label 'Folders'
+tap_label 'Browse folders'
 tap_label 'Library actions'
 find_label 'Browse storage folders'
 tap_label 'Close Library actions'
@@ -140,7 +140,7 @@ grep -F 'Published 2 fixture videos' "$fixture/seed.log"
 start_intent -a android.intent.action.MAIN
 find_label 'Recently added'
 adb exec-out screencap -p > dist/screenshots/00-reference-home.png
-tap_label 'Folders'
+tap_label 'Browse folders'
 find_label 'Switch to grid'
 find_label 'Lumina-QA'
 check_library_theme() {

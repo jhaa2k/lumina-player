@@ -27,7 +27,7 @@ internal fun HomeDock(home: Boolean, onHome: () -> Unit, onFolders: () -> Unit, 
                 val action = listOf(onHome, onFolders, onShare, onSettings)[i]
                 Surface(shape = RoundedCornerShape(19.dp), color = if (selected) colors.primary else Color.Transparent,
                     modifier = Modifier.weight(1f).heightIn(min = 56.dp).selectable(selected, role = Role.Tab, onClick = action)
-                        .semantics { contentDescription = if(i == 3) "Library settings" else label }) {
+                        .semantics { contentDescription = when(i) { 1 -> "Browse folders"; 3 -> "Library settings"; else -> label } }) {
                     val ink = if (selected) colors.onPrimary else colors.onSurfaceVariant
                     Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
