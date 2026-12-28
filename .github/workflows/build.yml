@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      IS_RELEASE: ${{ github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish signed Lumina Player v0.7.11')) }}
+      IS_RELEASE: ${{ github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish signed Lumina Player v0.7.12')) }}
     steps:
       - name: Check release signing configuration
         if: github.event_name != 'pull_request'
@@ -112,7 +112,7 @@ jobs:
           if [[ "$IS_RELEASE" == true ]]; then
             version=$(sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p" "$RUNNER_TEMP/lumina-badging.txt")
             intended_tag="$GITHUB_REF_NAME"
-            if [[ "$GITHUB_REF_TYPE" == branch ]]; then intended_tag=v0.7.11; fi
+            if [[ "$GITHUB_REF_TYPE" == branch ]]; then intended_tag=v0.7.12; fi
             if [[ "$intended_tag" != "v$version" ]]; then
               echo "::error::Tag $GITHUB_REF_NAME does not match APK version v$version."
               exit 1
@@ -156,7 +156,7 @@ jobs:
 
   release:
     name: Publish tagged release
-    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish signed Lumina Player v0.7.11'))
+    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish signed Lumina Player v0.7.12'))
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -177,5 +177,5 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             gh release create "$GITHUB_REF_NAME" dist/lumina-player.apk dist/SHA256SUMS.txt --verify-tag --generate-notes
           else
-            gh release create v0.7.11 dist/lumina-player.apk dist/SHA256SUMS.txt --target "$GITHUB_SHA" --latest --title "Lumina Player 0.7.11" --notes "Consolidated sharing, library actions and settings; one action per context, responsive selection and player shortcut fallbacks. Restorable gestures and filters, private file access, latest-request playback guard, safer copy cancellation, centered unclipped seek handle, and retained floating playback controls. Same signer and offline playback."
+            gh release create v0.7.12 dist/lumina-player.apk dist/SHA256SUMS.txt --target "$GITHUB_SHA" --latest --title "Lumina Player 0.7.12" --notes "Soft Home and Cinema Settings: compact resume card, adaptive rounded folder tiles, segmented library navigation, single sort/filter and collections routes, theme previews and clear individual settings cards. Existing offline playback, preferences, icons and signing continuity preserved."
           fi

@@ -11,8 +11,8 @@ android {
         applicationId = "com.lumina.player"
         minSdk = 26
         targetSdk = 34
-        versionCode = 22
-        versionName = "0.7.11"
+        versionCode = 23
+        versionName = "0.7.12"
     }
 
     val ks = System.getenv("KEYSTORE_PATH")

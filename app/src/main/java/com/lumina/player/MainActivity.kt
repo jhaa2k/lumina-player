@@ -730,7 +730,7 @@ private fun Library(mode: Int, recent: RecentVideo?, library: ProLibraryStore, b
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (folder != null && !selecting) ActionMark(Mark.Back, "Back to folders", colors.onSurface) { folder = null }
                 Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
-                    Text(if (homePage) "Lumina." else title, style = if (homePage) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge, color = colors.onBackground, maxLines = 1,
+                    Text(if (homePage) "Lumina" else title, style = if (homePage) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge, color = colors.onBackground, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
                     Text(if (folder != null) "Device folder" else if (incognito) "Offline · Incognito" else "Your offline library",
                         maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
@@ -738,7 +738,7 @@ private fun Library(mode: Int, recent: RecentVideo?, library: ProLibraryStore, b
                 if (selecting) {
                     Text("${selectedFiles.size} selected", style = MaterialTheme.typography.labelMedium, color = colors.primary)
                     ActionMark(Mark.Close, "Exit selection", colors.onSurface, ::clearSelection)
-                } else if (!homePage) ActionMark(if (searching) Mark.Close else Mark.Search, if (searching) "Close search" else "Search library", colors.onSurface) {
+                } else ActionMark(if (searching) Mark.Close else Mark.Search, if (searching) "Close search" else "Search library", colors.onSurface) {
                     searching = !searching
                     if (!searching) query = ""
                 }
@@ -748,12 +748,6 @@ private fun Library(mode: Int, recent: RecentVideo?, library: ProLibraryStore, b
                 if (!selecting) {
                     ActionMark(Mark.File, "Open file", colors.primary, openFile)
                     if (homePage) ActionMark(Mark.MoreVertical, "Library actions", colors.onSurfaceVariant) { sheet = "actions" }
-                }
-            }
-            if (homePage) Surface(onClick = { searching = true }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 7.dp), shape = RoundedCornerShape(18.dp), color = colors.surface) {
-                Row(Modifier.heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                    LuminaMark(Mark.Search, colors.onSurfaceVariant)
-                    Text("Search videos and folders", modifier = Modifier.weight(1f), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 }
             }
             if (searching) TextField(value = query, onValueChange = { query = it.take(120) }, singleLine = true,
@@ -793,10 +787,11 @@ private fun Library(mode: Int, recent: RecentVideo?, library: ProLibraryStore, b
                         TextButton(enabled = selectedFiles.isNotEmpty() && !transferBusy, onClick = { requestDelete(selectedFiles) }) { Text("Delete", color = colors.error) }
                     }
                 }
-            } else if (!homePage) LibraryNavigation(
-                showTabs = folder == null && !searching, selected = tab, onTab = ::pickTab,
+            } else LibraryNavigation(
+                showTabs = folder == null && !searching, selected = if (homePage) 0 else tab, onTab = ::pickTab,
                 showFilters = granted && videos.isNotEmpty(), activeFilters = activeFilters, hidden = showHidden,
-                onSort = { sheet = "sort" }, onFilters = { sheet = "filter" }, onActions = { sheet = "actions" },
+                onSort = { sheet = "sort" }, onFilters = { sheet = "filter" },
+                onActions = if (homePage) null else ({ sheet = "actions" }),
             )
             key(tab, folder, homePage) {
                 LazyVerticalGrid(
@@ -833,21 +828,19 @@ private fun Library(mode: Int, recent: RecentVideo?, library: ProLibraryStore, b
                             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     Text("Folders", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                                    TextButton(onClick = { pickTab(0) }) { Text("See all") }
                                 }
-                                HomeFolderStrip(groups.take(3)) { id -> clearSelection(); dashboard = false; tab = 0; folder = id }
+                                HomeFolderStrip(groups.take(4)) { id -> clearSelection(); dashboard = false; tab = 0; folder = id }
                             }
                         }
                         item(key = "home-recent", span = { GridItemSpan(maxLineSpan) }) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Recently added", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                                TextButton(onClick = { pickTab(1) }) { Text("See all") }
+                                Text(if (orderName == VideoOrder.Recent.name && descending) "Recently added" else "Videos", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                             }
                         }
-                        val latest = results.sortedByDescending { it.added }.take(6)
+                        val latest = results.take(6)
                         items(latest, key = { "recent:" + it.uri }) { video ->
                             LibraryVideoCard(video, false, compact, thumbnails, false, showSizes, showDuration,
-                                showQuality, durationBadges, watched = watchProgress[video.uri.toString()] ?: 0f,
+                                showQuality, durationBadges, watched = watchProgress[video.uri.toString()] ?: 0f, homeRow = true,
                                 onDetails = { inspected = video }, onOpen = { openVideo(video, 0) },
                                 onSelect = { pickTab(1); selecting = true; selected = setOf(video.uri.toString()) })
                         }
@@ -886,8 +879,8 @@ private fun Library(mode: Int, recent: RecentVideo?, library: ProLibraryStore, b
                     }
                 }
             }
-            if (!selecting) HomeDock(homePage, onHome = { clearSelection(); dashboard = true; searching = false; query = ""; folder = null },
-                onFolders = { searching = false; query = ""; pickTab(0) },
+            if (!selecting) HomeDock(onHome = { clearSelection(); dashboard = true; searching = false; query = ""; folder = null },
+                onCollections = onCollections,
                 onShare = { sheet = "share" }, onSettings = { showTheme = true })
         }
         SnackbarHost(feedback, Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = 82.dp))
@@ -903,13 +896,16 @@ private fun Library(mode: Int, recent: RecentVideo?, library: ProLibraryStore, b
                 Text("Receive videos", style = MaterialTheme.typography.titleSmall)
                 Text("In Gallery or Files, select videos and choose Share → Lumina Player or Open with. Multiple videos become a playback queue. No upload or account required.", style = MaterialTheme.typography.bodyMedium)
             }
-            "sort" -> if (folderPage) {
-                LibraryPicks("Sort folders by", luminaFolderSortLabels, folderOrder) {
-                    folderOrder = it; preferences.edit().putInt("library_folder_sort", it).apply()
+            "sort" -> {
+                if (homePage || folderPage) {
+                    LibraryPicks("Sort folders by", luminaFolderSortLabels, folderOrder) {
+                        folderOrder = it; preferences.edit().putInt("library_folder_sort", it).apply()
+                    }
                 }
-            } else {
-                LibraryPicks("Sort videos by", VideoOrder.entries.map { it.label }, VideoOrder.entries.indexOfFirst { it.name == orderName }) { changeOrder(VideoOrder.entries[it]) }
-                LibraryPicks("Direction", listOf("Ascending", "Descending"), if (descending) 1 else 0) { descending = it == 1; toggle("library_sort_desc", descending) }
+                if (!folderPage) {
+                    LibraryPicks("Sort videos by", VideoOrder.entries.map { it.label }, VideoOrder.entries.indexOfFirst { it.name == orderName }) { changeOrder(VideoOrder.entries[it]) }
+                    LibraryPicks("Direction", listOf("Ascending", "Descending"), if (descending) 1 else 0) { descending = it == 1; toggle("library_sort_desc", descending) }
+                }
             }
             "filter" -> {
                 FilledTonalButton(onClick = { resetFilters(); showHidden = false; toggle("library_show_hidden", false) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
@@ -922,7 +918,6 @@ private fun Library(mode: Int, recent: RecentVideo?, library: ProLibraryStore, b
             }
             else -> {
                 LibraryAction("Browse storage folders", Mark.Folder) { sheet = null; showScopedFolders = true }
-                LibraryAction("Favorites, history & playlists", Mark.Queue) { sheet = null; onCollections() }
                 if (hasSavedVideos) LibraryAction("Saved offline videos", Mark.Download) { sheet = null; showSavedVideos = true }
                 if (granted) LibraryAction("Rescan device", Mark.Reset) { sheet = null; refresh++ }
             }
@@ -1031,67 +1026,50 @@ private fun LibrarySwitch(label: String, checked: Boolean, change: (Boolean) -> 
 private fun LibraryNavigation(
     showTabs: Boolean, selected: Int, onTab: (Int) -> Unit,
     showFilters: Boolean, activeFilters: Int, hidden: Boolean,
-    onSort: () -> Unit, onFilters: () -> Unit, onActions: () -> Unit,
+    onSort: () -> Unit, onFilters: () -> Unit, onActions: (() -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
-    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
-    val tabs: @Composable () -> Unit = {
-        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.selectableGroup()) {
-            listOf("Folders", "Videos").forEachIndexed { index, title ->
-                val checked = selected == index
-                Box(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .selectable(checked, role = androidx.compose.ui.semantics.Role.Tab, onClick = { onTab(index) })
-                    .padding(horizontal = 3.dp), contentAlignment = Alignment.Center) {
-                    Text(title, modifier = Modifier.clip(RoundedCornerShape(20.dp))
-                        .background(if (checked) colors.primaryContainer else Color.Transparent)
-                        .padding(horizontal = 10.dp, vertical = 8.dp), style = MaterialTheme.typography.labelLarge,
-                        color = if (checked) colors.onPrimaryContainer else colors.onSurfaceVariant)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        if (showTabs) Surface(shape = RoundedCornerShape(22.dp), color = colors.surfaceContainer) {
+            Row(Modifier.fillMaxWidth().padding(4.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf("Folders" to Mark.Folder, "Videos" to Mark.Play).forEachIndexed { index, (label, mark) ->
+                    val checked = selected == index
+                    Row(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(18.dp))
+                        .background(if (checked) colors.primary else Color.Transparent)
+                        .selectable(checked, role = androidx.compose.ui.semantics.Role.Tab, onClick = { onTab(index) })
+                        .semantics { contentDescription = if (index == 0) "Browse folders" else "Browse videos" }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                        val ink = if (checked) colors.onPrimary else colors.onSurfaceVariant
+                        LuminaMark(mark, ink, Modifier.size(22.dp))
+                        Text(label, color = ink, style = MaterialTheme.typography.labelLarge, maxLines = 2)
+                    }
                 }
             }
         }
-    }
-    val filters: @Composable () -> Unit = {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (showFilters || onActions != null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (showFilters) {
-                LibrarySlimChip("Sort", false, onSort)
-                LibrarySlimChip(if (activeFilters == 0) "Filters" else "Filters · $activeFilters", activeFilters > 0 || hidden, onFilters)
-            }
-        }
-    }
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-        val combined = !showTabs || !showFilters || (maxWidth >= 388.dp && fontScale <= 1.15f)
-        Column {
-            if (combined) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if (showTabs) tabs()
-                    Spacer(Modifier.weight(1f))
-                    filters()
-                    ActionMark(Mark.MoreVertical, "Library actions", colors.onSurfaceVariant, onActions)
-                }
-            } else {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    tabs()
-                    Spacer(Modifier.weight(1f))
-                    ActionMark(Mark.MoreVertical, "Library actions", colors.onSurfaceVariant, onActions)
-                }
-                filters()
-            }
-            HorizontalDivider(color = colors.outlineVariant)
+            LibrarySlimChip("Sort", Mark.Sort, false, Modifier.weight(1f), onSort)
+            LibrarySlimChip(if (activeFilters == 0) "Filters" else "Filters · $activeFilters", Mark.Equalizer,
+                activeFilters > 0 || hidden, Modifier.weight(1f), onFilters)
+            } else Spacer(Modifier.weight(1f))
+            if (onActions != null) ActionMark(Mark.MoreVertical, "Library actions", colors.onSurfaceVariant, onActions)
         }
     }
 }
 
 @Composable
-private fun LibrarySlimChip(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun LibrarySlimChip(label: String, icon: Mark, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Box(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clip(RoundedCornerShape(20.dp))
-        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
-        Text(label, modifier = Modifier.clip(RoundedCornerShape(20.dp))
-            .background(if (selected) colors.primaryContainer else colors.surfaceVariant)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-            color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
-            style = MaterialTheme.typography.labelMedium, maxLines = 2)
+    val ink = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant
+    Surface(onClick = onClick, modifier = modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(20.dp),
+        color = if (selected) colors.primaryContainer else colors.surfaceContainer) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally)) {
+            LuminaMark(icon, ink, Modifier.size(18.dp))
+            Text(label, color = ink, style = MaterialTheme.typography.labelMedium, maxLines = 2)
+        }
     }
 }
 
@@ -1103,28 +1081,41 @@ private fun LibraryResumeCard(recent: RecentVideo, video: Video?, thumbnails: Bo
         value = if (!thumbnails) null else if (video != null) LuminaThumbnailCache.load(context.applicationContext, video)
         else loadResumePreview(context.applicationContext, recent.uri)
     }
-    val remaining = if (recent.duration > 0) "${fmt((recent.duration - recent.position).coerceAtLeast(0))} left" else "Resume from ${fmt(recent.position)}"
-    Card(onClick = onClick, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
-        shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = colors.primaryContainer, contentColor = colors.onSurface)) {
-        BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = 176.dp).aspectRatio(if (LocalConfiguration.current.fontScale > 1.25f) 1.3f else 1.8f)) {
-            val picture = bitmap
-            if (picture != null) Image(remember(picture) { picture.asImageBitmap() }, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
-            else Box(Modifier.matchParentSize().background(Brush.linearGradient(listOf(colors.primaryContainer, colors.secondaryContainer, colors.tertiaryContainer))))
-            Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .38f)))))
-            val hero = luminaThemeOverlay(colors, .92f)
-            Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(10.dp), color = hero.fill, contentColor = hero.ink, shape = RoundedCornerShape(18.dp)) {
-                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text("Continue watching", style = MaterialTheme.typography.labelMedium, color = hero.accent)
-                        Text(recent.title, style = MaterialTheme.typography.titleMedium, color = hero.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (recent.duration > 0) LinearProgressIndicator(progress = { luminaWatchFraction(recent.position,recent.duration) },
-                            modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(3.dp)), color = hero.accent, trackColor = hero.ink.copy(alpha = .24f))
-                        Text(remaining, style = MaterialTheme.typography.labelSmall, color = hero.ink)
-                    }
-                    Box(Modifier.size(48.dp).clip(RoundedCornerShape(24.dp)).background(colors.primary), contentAlignment = Alignment.Center) {
-                        LuminaMark(Mark.Play, colors.onPrimary, Modifier.size(24.dp))
-                    }
+    val remaining = if (recent.duration > 0) "${fmt(recent.position.coerceIn(0, recent.duration))} / ${fmt(recent.duration)}" else "Resume from ${fmt(recent.position)}"
+    Card(onClick = onClick, modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer, contentColor = colors.onSurface)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(12.dp)) {
+            val stacked = maxWidth < 280.dp || LocalConfiguration.current.fontScale > 1.25f
+            val artwork: @Composable (Modifier) -> Unit = { mod ->
+                Box(mod.aspectRatio(16f / 10f).clip(RoundedCornerShape(12.dp)).background(colors.surfaceVariant),
+                    contentAlignment = Alignment.Center) {
+                    val picture = bitmap
+                    if (picture != null) Image(remember(picture) { picture.asImageBitmap() }, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+                    else LuminaMark(Mark.Play, colors.primary, Modifier.size(30.dp))
                 }
+            }
+            val details: @Composable (Modifier) -> Unit = { mod ->
+                Column(mod, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("Continue watching", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                    Text(recent.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (recent.duration > 0) LinearProgressIndicator(progress = { luminaWatchFraction(recent.position,recent.duration) },
+                        modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(3.dp)), color = colors.primary, trackColor = colors.surfaceContainerHighest)
+                    Text(remaining, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                }
+            }
+            val playIcon: @Composable () -> Unit = {
+                Box(Modifier.size(40.dp).clip(RoundedCornerShape(20.dp)).background(colors.primary), contentAlignment = Alignment.Center) {
+                    LuminaMark(Mark.Play, colors.onPrimary, Modifier.size(22.dp))
+                }
+            }
+            if (stacked) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                artwork(Modifier.fillMaxWidth())
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    details(Modifier.weight(1f)); playIcon()
+                }
+            } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                artwork(Modifier.width((maxWidth * .34f).coerceAtMost(180.dp)))
+                details(Modifier.weight(1f)); playIcon()
             }
         }
     }
@@ -1216,7 +1207,7 @@ private fun videoLibraryMetadata(v: Video, context: Context, size: Boolean, dura
 @Composable
 private fun LibraryVideoCard(v: Video, grid: Boolean, compact: Boolean, thumbnails: Boolean, folderLabel: Boolean,
                              sizes: Boolean, duration: Boolean, quality: Boolean, badge: Boolean,
-                             watched: Float = 0f, isNew: Boolean = false, selecting: Boolean = false, selected: Boolean = false,
+                             watched: Float = 0f, isNew: Boolean = false, selecting: Boolean = false, selected: Boolean = false, homeRow: Boolean = false,
                              onDetails: () -> Unit, onOpen: () -> Unit, onSelect: () -> Unit = {}) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -1236,7 +1227,7 @@ private fun LibraryVideoCard(v: Video, grid: Boolean, compact: Boolean, thumbnai
         else ActionMark(Mark.MoreVertical, "Details for ${v.name}", colors.onSurfaceVariant, onDetails)
     }
     Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
-        color = if (selected) colors.primaryContainer else colors.surface) {
+        color = if (selected) colors.primaryContainer else if (homeRow) colors.background else colors.surface) {
         Column(Modifier.fillMaxWidth().then(Modifier.luminaVideoClick(onOpen, onSelect))) {
             if (grid && thumbnails) VideoArtwork(v, showDuration = badge, watched = watched, isNew = isNew)
             if (grid) {
@@ -1244,9 +1235,9 @@ private fun LibraryVideoCard(v: Video, grid: Boolean, compact: Boolean, thumbnai
                     label(Modifier.fillMaxWidth())
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { overflow() }
                 }
-            } else Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 6.dp, bottom = 6.dp),
+            } else Row(Modifier.fillMaxWidth().padding(start = if (homeRow) 0.dp else 8.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (thumbnails) VideoArtwork(v, Modifier.width(if (compact) 66.dp else 88.dp).clip(RoundedCornerShape(9.dp)), showDuration = badge, watched = watched)
+                if (thumbnails) VideoArtwork(v, Modifier.width(if (compact) 66.dp else if (homeRow && LocalConfiguration.current.fontScale <= 1.25f) 98.dp else 84.dp).clip(RoundedCornerShape(9.dp)), showDuration = badge, watched = watched)
                 else LuminaMark(Mark.File, colors.primary, Modifier.size(28.dp))
                 label(Modifier.weight(1f)); overflow()
             }

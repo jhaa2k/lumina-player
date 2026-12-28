@@ -93,8 +93,12 @@ PY
 adb shell wm size 880x1956
 adb shell settings put system font_scale 1.3
 start_intent -a android.intent.action.MAIN
+find_label 'Browse folders'
+find_label 'Browse videos'
+adb exec-out screencap -p > dist/screenshots/23-home-narrow.png
 tap_label 'Library settings'
 find_label 'Personalize Lumina'
+adb exec-out screencap -p > dist/screenshots/24-settings-narrow.png
 tap_label 'Appearance'
 find_label 'Select Theme'
 if node_center 'Resume' >/dev/null 2>&1; then exit 1; fi
@@ -147,7 +151,19 @@ adb shell am instrument -w com.lumina.player/.LibraryFixtureInstrumentation | te
 grep -F 'Published 2 fixture videos' "$fixture/seed.log"
 start_intent -a android.intent.action.MAIN
 find_label 'Recently added'
+find_label 'Browse videos'
+find_label 'Sort'
+find_label 'Filters'
 adb exec-out screencap -p > dist/screenshots/00-reference-home.png
+tap_label 'Sort'
+find_label 'Select Sort folders by'
+find_label 'Select Sort videos by'
+tap_label 'Close Sort library'
+tap_label 'Browse videos'
+find_label 'library-portrait.mp4'
+tap_label 'Home'
+find_label 'Recently added'
+echo 'Verified: Home segmented navigation, sort and filter routes available'
 tap_label 'Browse folders'
 find_label 'Switch to grid'
 find_label 'Lumina-QA'
@@ -448,3 +464,21 @@ assert p and q and p[-1][0]==p[-1][1]==q[-1][0]==q[-1][1], (p,q)
 print("Verified: identical app, player and popup accent for mode",mode)
 PYTHEME
 done
+
+# Real populated Soft Home, including a remembered position and four folders.
+adb shell am force-stop com.lumina.player
+adb shell settings put system user_rotation 0
+adb shell am instrument -w -e themeFixture 2 -e themeAccent 0 com.lumina.player/.SettingsBackupInstrumentation | grep -F 'Theme fixture ready: 2'
+adb shell am instrument -w -e homePreview true com.lumina.player/.LibraryFixtureInstrumentation | grep -F 'Published 3 preview folders'
+start_intent -a android.intent.action.MAIN
+find_label 'Continue watching'
+find_label 'Browse folders'
+find_label 'Travel'
+adb exec-out screencap -p > dist/screenshots/25-soft-home-populated.png
+tap_label 'Library settings'
+find_label 'Personalize Lumina'
+find_label 'Appearance'
+find_label 'Playback'
+adb exec-out screencap -p > dist/screenshots/26-cinema-settings.png
+tap_label 'Back from settings'
+echo 'Verified: populated Soft Home and Cinema Settings open on Android 11'

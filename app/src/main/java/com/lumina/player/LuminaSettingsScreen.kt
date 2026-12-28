@@ -16,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -47,19 +48,19 @@ internal fun LuminaSettingsScreen(
     val colors = MaterialTheme.colorScheme
     val scrollStates = rememberSaveableStateHolder()
     Box(Modifier.fillMaxSize().background(colors.background).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = 800.dp).fillMaxSize()) {
+        Column(Modifier.widthIn(max = 680.dp).fillMaxSize()) {
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 ActionMark(Mark.Back, if (current == null) "Back from settings" else "Back to settings", colors.onSurface, close)
-                Text(current?.title ?: "Settings", color = colors.onBackground, style = MaterialTheme.typography.titleLarge,
+                Text(current?.title ?: "Settings", color = colors.onBackground, style = if (current == null) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,
                     modifier = Modifier.weight(1f).padding(end = 8.dp).semantics { heading() })
             }
-            HorizontalDivider(color = colors.outlineVariant.copy(alpha = .6f))
+            if (current != null) HorizontalDivider(color = colors.outlineVariant.copy(alpha = .6f))
             scrollStates.SaveableStateProvider(current?.name ?: "root") {
                 Column(Modifier.fillMaxWidth().weight(1f).luminaEnter(current?.name ?: "root").verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     @Suppress("UNUSED_VARIABLE") val refreshToken = generation
                     when (current) {
-                        null -> LuminaSettingsHub(mode, onOpen = { category = it.name })
+                        null -> LuminaSettingsHub(mode, prefs.getInt("appearance_accent", 0), onOpen = { category = it.name })
 
                         LuminaPage.Appearance -> LuminaSection {
                             LuminaChoices("Theme", listOf("System", "Light", "Dark", "AMOLED"), mode, setMode)
@@ -168,40 +169,66 @@ private enum class LuminaPage(val title: String, val detail: String, val icon: M
 }
 
 @Composable
-private fun LuminaSettingsHub(mode: Int, onOpen: (LuminaPage) -> Unit) {
+private fun LuminaSettingsHub(mode: Int, accent: Int, onOpen: (LuminaPage) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Text("Personalize Lumina", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+    Text("Personalize Lumina", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
+        modifier = Modifier.padding(start = 2.dp, bottom = 2.dp))
     val theme = listOf("System","Light","Dark","AMOLED").getOrElse(mode) { "System" }
-    SettingsGroup("Appearance") {
-        LuminaCategoryTile(LuminaPage.Appearance, "Theme · $theme") { onOpen(LuminaPage.Appearance) }
-        LuminaCategoryTile(LuminaPage.Popups, "Blur, opacity & color") { onOpen(LuminaPage.Popups) }
+    Surface(onClick = { onOpen(LuminaPage.Appearance) }, modifier = Modifier.fillMaxWidth().clearAndSetSemantics {
+        contentDescription = "Appearance"
+        role = Role.Button
+        onClick { onOpen(LuminaPage.Appearance); true }
+    }, shape = RoundedCornerShape(18.dp), color = colors.surfaceContainer) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                LuminaMark(Mark.Brightness, colors.primary, Modifier.size(26.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Appearance", style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+                    Text("Theme · $theme", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
+                LuminaMark(Mark.ChevronRight, colors.onSurfaceVariant, Modifier.size(18.dp))
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                LuminaThemeSwatch("Dark", luminaAppScheme(true, accent, mode == 3), mode == 2 || mode == 3, Modifier.weight(1f))
+                LuminaThemeSwatch("Light", luminaAppScheme(false, accent, false), mode == 1, Modifier.weight(1f))
+            }
+        }
     }
-    SettingsGroup("Playback") {
-        LuminaCategoryTile(LuminaPage.Playback, "Resume, speed & rotation") { onOpen(LuminaPage.Playback) }
-        LuminaCategoryTile(LuminaPage.Controls, "Gestures & controls") { onOpen(LuminaPage.Controls) }
-    }
-    SettingsGroup("Subtitles and audio") {
-        LuminaCategoryTile(LuminaPage.Captions, "Language & style") { onOpen(LuminaPage.Captions) }
-        LuminaCategoryTile(LuminaPage.Audio, "Equalizer, volume & background audio") { onOpen(LuminaPage.Audio) }
-    }
-    SettingsGroup("Library") {
-        LuminaCategoryTile(LuminaPage.Library, "Folders & display") { onOpen(LuminaPage.Library) }
-    }
-    SettingsGroup("Privacy") {
-        LuminaCategoryTile(LuminaPage.Privacy, "Lock, incognito & backup") { onOpen(LuminaPage.Privacy) }
-    }
-    Text("Changes save automatically · Offline", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+    // One entry per actual settings category. These are not extra toggles.
+    listOf(
+        LuminaPage.Library to "Layout, thumbnails & folders",
+        LuminaPage.Playback to "Resume, speed & rotation",
+        LuminaPage.Audio to "Equalizer, volume & background audio",
+        LuminaPage.Captions to "Subtitle language & style",
+        LuminaPage.Controls to "Gestures, timeline & transport",
+        LuminaPage.Popups to "Transparency, blur & panel colors",
+        LuminaPage.Privacy to "Lock, incognito & local backup",
+    ).forEach { (page, detail) -> LuminaCategoryTile(page, detail) { onOpen(page) } }
+    Text("Changes save automatically · Offline", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.padding(horizontal = 2.dp, vertical = 8.dp))
 }
 
+/** Decorative theme samples; the surrounding Appearance card is the single navigation target. */
 @Composable
-private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+private fun LuminaThemeSwatch(label: String, scheme: ColorScheme, selected: Boolean, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Text(title.uppercase(java.util.Locale.ROOT), color = colors.primary, style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(start = 2.dp, top = 6.dp).semantics { heading() })
-        Surface(shape = RoundedCornerShape(20.dp), color = colors.surface) {
-            Column(Modifier.fillMaxWidth().padding(vertical = 5.dp, horizontal = 6.dp), content = content)
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Box(Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(12.dp))
+            .background(if (selected) colors.primary else colors.outlineVariant).padding(2.dp)
+            .clip(RoundedCornerShape(10.dp)).background(scheme.background).padding(7.dp)) {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(Modifier.width(30.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(scheme.onSurfaceVariant))
+                Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(6.dp)).background(scheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+                    LuminaMark(Mark.Play, scheme.primary, Modifier.size(20.dp))
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    repeat(3) { Box(Modifier.weight(1f).height(7.dp).clip(RoundedCornerShape(3.dp)).background(scheme.surfaceContainerHighest)) }
+                }
+            }
+            if (selected) Box(Modifier.align(Alignment.TopEnd).size(18.dp).clip(RoundedCornerShape(9.dp)).background(scheme.primary),
+                contentAlignment = Alignment.Center) { LuminaMark(Mark.Check, scheme.onPrimary, Modifier.size(14.dp)) }
         }
+        Text(label, color = if (selected) colors.primary else colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
     }
 }
 
@@ -212,13 +239,13 @@ private fun LuminaCategoryTile(entry: LuminaPage, detail: String, onOpen: () -> 
         contentDescription = entry.title
         role = Role.Button
         onClick { onOpen(); true }
-    }, shape = RoundedCornerShape(13.dp), color = colors.surface) {
-        Row(Modifier.heightIn(min = 54.dp).padding(horizontal = 9.dp, vertical = 7.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            LuminaMark(entry.icon, colors.primary, Modifier.size(22.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(entry.title, color = colors.onSurface, style = MaterialTheme.typography.bodyMedium)
-                Text(detail, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+    }, shape = RoundedCornerShape(16.dp), color = colors.surfaceContainer) {
+        Row(Modifier.heightIn(min = 60.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            LuminaMark(entry.icon, colors.primary, Modifier.size(24.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(entry.title, color = colors.onSurface, style = MaterialTheme.typography.titleSmall)
+                Text(detail, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
             LuminaMark(Mark.ChevronRight, colors.onSurfaceVariant, Modifier.size(18.dp))
         }
