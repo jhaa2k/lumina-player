@@ -1086,6 +1086,7 @@ private fun LibraryResumeCard(recent: RecentVideo, video: Video?, thumbnails: Bo
         shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer, contentColor = colors.onSurface)) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(12.dp)) {
             val stacked = maxWidth < 280.dp || LocalConfiguration.current.fontScale > 1.25f
+            val artworkWidth = (maxWidth * .34f).coerceAtMost(180.dp)
             val artwork: @Composable (Modifier) -> Unit = { mod ->
                 Box(mod.aspectRatio(16f / 10f).clip(RoundedCornerShape(12.dp)).background(colors.surfaceVariant),
                     contentAlignment = Alignment.Center) {
@@ -1114,7 +1115,7 @@ private fun LibraryResumeCard(recent: RecentVideo, video: Video?, thumbnails: Bo
                     details(Modifier.weight(1f)); playIcon()
                 }
             } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                artwork(Modifier.width((maxWidth * .34f).coerceAtMost(180.dp)))
+                artwork(Modifier.width(artworkWidth))
                 details(Modifier.weight(1f)); playIcon()
             }
         }
