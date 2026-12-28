@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.IOException
 
@@ -39,6 +41,7 @@ internal suspend fun luminaCopyVideos(context: Context, targetTree: Uri, videos:
         val complete = mutableListOf<Video>()
         var failed = 0
         for (video in videos) {
+            coroutineContext.ensureActive()
             var created: Uri? = null
             try {
                 val mime = resolver.getType(video.uri)?.takeIf { it.startsWith("video/") } ?: android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(video.name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT)) ?: "application/octet-stream"
@@ -48,7 +51,19 @@ internal suspend fun luminaCopyVideos(context: Context, targetTree: Uri, videos:
                 val sourceDigest = java.security.MessageDigest.getInstance("SHA-256")
                 val count = resolver.openInputStream(video.uri)?.use { input ->
                     java.security.DigestInputStream(input, sourceDigest).use { digestInput ->
-                        resolver.openOutputStream(destination, "w")?.use { output -> digestInput.copyTo(output, 128 * 1024) }
+                        resolver.openOutputStream(destination, "w")?.use { output ->
+                            val buffer = ByteArray(128 * 1024)
+                            var total = 0L
+                            while (true) {
+                                coroutineContext.ensureActive()
+                                val read = digestInput.read(buffer)
+                                if (read < 0) break
+                                if (read == 0) continue
+                                output.write(buffer, 0, read)
+                                total += read
+                            }
+                            total
+                        }
                     }
                 } ?: throw IOException("Unable to copy video")
                 if (count <= 0L || (video.size > 0L && count != video.size)) throw IOException("Incomplete copy")
@@ -57,11 +72,14 @@ internal suspend fun luminaCopyVideos(context: Context, targetTree: Uri, videos:
                 val written = resolver.openInputStream(destination)?.use { input ->
                     val buffer = ByteArray(128 * 1024)
                     var total = 0L
-                    while (true) { val read = input.read(buffer); if (read < 0) break; destinationDigest.update(buffer, 0, read); total += read }
+                    while (true) { coroutineContext.ensureActive(); val read = input.read(buffer); if (read < 0) break; if (read == 0) continue; destinationDigest.update(buffer, 0, read); total += read }
                     total
                 } ?: throw IOException("Cannot verify copy")
                 if (written != count || !sourceDigest.digest().contentEquals(destinationDigest.digest())) throw IOException("Copy verification failed")
                 complete += video
+            } catch (cancelled: CancellationException) {
+                created?.let { runCatching { DocumentsContract.deleteDocument(resolver, it) } }
+                throw cancelled
             } catch (_: Exception) {
                 created?.let { runCatching { DocumentsContract.deleteDocument(resolver, it) } }
                 failed++

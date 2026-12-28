@@ -90,7 +90,6 @@ internal fun ProGestureSettingsDialog(
     onDismiss: () -> Unit,
     onApplied: (ProGestureSettings) -> Unit = {},
     queueAvailable: Boolean = false,
-    pipAvailable: Boolean = false,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember(context.applicationContext) { gesturePreferences(context) }
@@ -135,7 +134,7 @@ internal fun ProGestureSettingsDialog(
                 ProGestureSwitch("Double-tap sides", "Skip back on the left or forward on the right.",
                     state.doubleSides, state.master) { setFlag("double_sides", it) }
                 val skips = GestureSkipSeconds.toList()
-                LuminaPropertyDropdown("Skip interval", skips.map { "$it s" }, skips.indexOf(state.skipSeconds), enabled = state.master && state.doubleSides) {
+                LuminaPropertyDropdown("Skip interval (buttons & double-taps)", skips.map { "$it s" }, skips.indexOf(state.skipSeconds)) {
                     update { putInt(GesturePrefix + "skip_seconds", skips[it]) }
                 }
                 ProGestureSwitch("Double-tap center", "Play or pause.", state.doubleCenter, state.master) {
@@ -170,7 +169,7 @@ internal fun ProGestureSettingsDialog(
                 LuminaPropertyDropdown("Hold on the video", holds.map { it.label }, holds.indexOf(state.holdAction), enabled = state.master) {
                     update { putString(GesturePrefix + "hold_action", holds[it].name) }
                 }
-                Text("Hold threshold: " + state.holdMillis + " ms", style = MaterialTheme.typography.labelLarge)
+                Text("Hold threshold", style = MaterialTheme.typography.labelLarge)
                 LuminaRulerSlider(
                     value = state.holdMillis.toFloat(),
                     onValueChange = {
@@ -180,18 +179,16 @@ internal fun ProGestureSettingsDialog(
                     enabled = state.master && state.holdAction != ProGestureHold.Off,
                     valueRange = 350f..800f,
                     steps = 8,
+                    unit = " ms",
                 )
 
                 HorizontalDivider()
-                Text("Queue & picture-in-picture", style = MaterialTheme.typography.titleSmall)
+                Text("Queue", style = MaterialTheme.typography.titleSmall)
                 ProGestureSwitch("Left-edge swipe", if (queueAvailable) "Open the active queue." else "Requires an active queue.",
                     state.queueGesture, state.master && queueAvailable) { setFlag("queue", it) }
                 ProGestureSensitivity("Queue swipe sensitivity", state.queueSensitivity, state.master && queueAvailable && state.queueGesture) {
                     setSensitivity("queue_tenths", it)
                 }
-                ProGestureSwitch("Three-finger swipe down",
-                    if (pipAvailable) "Open picture-in-picture." else "Picture-in-picture is not available here.",
-                    state.pipGesture, state.master && pipAvailable) { setFlag("pip", it) }
                 TextButton(onClick = {
                     update {
                         remove(GestureMasterKey)
@@ -245,8 +242,7 @@ private fun ProGestureSwitch(
 
 @Composable
 private fun ProGestureSensitivity(label: String, value: Float, enabled: Boolean, onChange: (Float) -> Unit) {
-    val labelWithValue = label + ": " + String.format(Locale.ROOT, "%.1f×", value)
-    Text(labelWithValue, style = MaterialTheme.typography.labelLarge)
+    Text(label, style = MaterialTheme.typography.labelLarge)
     LuminaRulerSlider(
         value = value,
         onValueChange = {
@@ -256,5 +252,6 @@ private fun ProGestureSensitivity(label: String, value: Float, enabled: Boolean,
         enabled = enabled,
         valueRange = .5f..2f,
         steps = 14,
+        unit = "×",
     )
 }

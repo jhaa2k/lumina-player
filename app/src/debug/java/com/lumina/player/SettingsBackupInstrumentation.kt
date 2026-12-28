@@ -60,6 +60,26 @@ class SettingsBackupInstrumentation : Instrumentation() {
                 check(prefs.getBoolean("library_resolution", false) && !prefs.getBoolean("library_duration_badge", true))
                 check(!prefs.getBoolean("library_queue", true) && !prefs.getBoolean("library_resume_card", true))
             }
+            check(prefs.edit().putInt("pro_gesture_skip_seconds", 30)
+                .putBoolean("pro_gesture_double_sides", false)
+                .putInt("pro_gesture_hold_millis", 650)
+                .putString("pro_gesture_hold_action", "Lock")
+                .putInt("pro_gesture_seek_tenths", 17)
+                .putInt("library_facet_Shape", 2)
+                .putInt("library_facet_Search", 1).commit())
+            val settingsWithGestures = proExportSettings(ctx).toString(Charsets.UTF_8)
+            check(prefs.edit().putInt("pro_gesture_skip_seconds", 5)
+                .putBoolean("pro_gesture_double_sides", true)
+                .putInt("pro_gesture_hold_millis", 350)
+                .putString("pro_gesture_hold_action", "Off")
+                .putInt("pro_gesture_seek_tenths", 5)
+                .putInt("library_facet_Shape", 0)
+                .putInt("library_facet_Search", 0).commit())
+            proApplySettings(ctx, proPreviewSettings(ctx, settingsWithGestures))
+            val gestures = readProGestureSettings(ctx)
+            check(gestures.skipSeconds == 30 && !gestures.doubleSides && gestures.holdMillis == 650)
+            check(gestures.holdAction == ProGestureHold.Lock && gestures.seekSensitivity == 1.7f)
+            check(prefs.getInt("library_facet_Shape", 0) == 2 && prefs.getInt("library_facet_Search", 0) == 1)
             val legacy = """{"format":"com.lumina.player.settings","version":1,"settings":{"player":{"library_sort":"Name"}}}"""
             check(prefs.edit().putBoolean("library_sort_desc", false).putInt("library_folder_sort", 3).commit())
             proApplySettings(ctx, proPreviewSettings(ctx, legacy))
@@ -90,7 +110,7 @@ class SettingsBackupInstrumentation : Instrumentation() {
         }
         val restored = editor.commit()
         finish(if (result.isSuccess && restored) Activity.RESULT_OK else Activity.RESULT_CANCELED, Bundle().apply {
-            putString("stream", result.fold({ if (restored) "\nVerified 8 sort backup round trips, direction, folder sort, display options, legacy import and invalid value rejection\n" else "\nRestore failed\n" }, { "\n${it.stackTraceToString()}\n" }))
+            putString("stream", result.fold({ if (restored) "\nVerified 8 sort backup round trips, direction, folder sort, display options, legacy import and invalid value rejection; gestures and filters restored\n" else "\nRestore failed\n" }, { "\n${it.stackTraceToString()}\n" }))
         })
     }
 }

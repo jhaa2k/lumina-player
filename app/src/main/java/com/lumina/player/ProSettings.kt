@@ -72,7 +72,6 @@ internal val proBackupGroups = listOf(
         ProSetting("popup_tint", "Pop-up background color", 0) { it is Int && (it == 0 || it < 0) },
         ProSetting("overlay_accent", "Player accent", 0) { it is Int && (it in 0..3 || it < 0) },
         ProSetting("overlay_tint", "Overlay tint", 0) { it is Int && (it == 0 || it < 0) },
-        number("overlay_blur", "Backdrop blur", 0, 0..24),
         number("overlay_radius", "Seek preview radius", 32, 0..40),
         number("overlay_line", "Timeline thickness", 2, 1..6),
         number("overlay_thumb", "Timeline handle", 4, 3..9),
@@ -99,6 +98,22 @@ internal val proBackupGroups = listOf(
         flag("player_seek_previews", "Seek-bar previews", true),
         choice("player_fit", "Video framing", "Fit", "Fill", "Crop", "Stretch", "Wide", "Standard", "Cinema", "Original"),
         flag("player_gestures", "Player gestures", true),
+        flag("pro_gesture_single_tap", "Single tap", true),
+        flag("pro_gesture_double_sides", "Double-tap sides", true),
+        flag("pro_gesture_double_center", "Double-tap center", true),
+        ProSetting("pro_gesture_skip_seconds", "Skip interval (seconds)", 10) { it in listOf(5, 10, 15, 30) },
+        flag("pro_gesture_swipe_seek", "Swipe seek", true),
+        number("pro_gesture_seek_tenths", "Seek sensitivity", 10, 5..20),
+        flag("pro_gesture_swipe_brightness", "Swipe brightness", true),
+        number("pro_gesture_brightness_tenths", "Brightness sensitivity", 10, 5..20),
+        flag("pro_gesture_swipe_volume", "Swipe volume", true),
+        number("pro_gesture_volume_tenths", "Volume sensitivity", 10, 5..20),
+        flag("pro_gesture_pinch", "Pinch zoom", true),
+        number("pro_gesture_pinch_tenths", "Pinch sensitivity", 10, 5..20),
+        choice("pro_gesture_hold_action", "Hold action", "DoubleSpeed", "Off", "Lock"),
+        ProSetting("pro_gesture_hold_millis", "Hold threshold (ms)", 500) { it is Int && it in 350..800 && it % 50 == 0 },
+        flag("pro_gesture_queue", "Queue edge swipe", false),
+        number("pro_gesture_queue_tenths", "Queue swipe sensitivity", 10, 5..20),
         choice("pro_resume_mode", "Resume mode", "Last", "Start", "Ask"),
         flag("pro_autonext", "Auto-play next", true),
         choice("pro_repeat_mode", "Repeat mode", "Off", "Video", "Queue"),
@@ -106,7 +121,9 @@ internal val proBackupGroups = listOf(
         flag("pro_remember_angle", "Remember angle per video", true),
         flag("pro_sleep_fade", "Sleep fade", true),
         flag("pro_pitch_lock", "Preserve pitch", true),
-    )),
+    ) + LibraryFacet.entries.map { facet ->
+        number("library_facet_${facet.name}", "Filter: ${facet.label}", 0, facet.choices.indices)
+    }),
     ProSettingsGroup("equalizer", LuminaEqPrefs, listOf(
         flag(LuminaEqEnabledKey, "Equalizer", false),
         ProSetting(LuminaEqPresetKey, "Equalizer preset", "Flat") { it is String && it.isNotBlank() && it.length <= 32 },
@@ -332,7 +349,7 @@ fun ProSettingsDialog(onDismiss: () -> Unit, onApplied: () -> Unit = {}) {
             title = { Text("Settings backup & reset") },
             text = {
                 Column(Modifier.heightIn(max = 350.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Back up appearance, playback, library sorting and display, equalizer and subtitle preferences. Video files, imported font files, history, playlists, URLs and credentials are never included.")
+                    Text("Back up appearance, playback, gestures, library filters and display, equalizer and subtitle preferences. Video files, imported font files, history, playlists, URLs and credentials are never included.")
                     OutlinedButton(enabled = !busy, onClick = { save.launch("Lumina-settings.json") }) { Text("Export settings") }
                     OutlinedButton(enabled = !busy, onClick = { open.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }) { Text("Import settings") }
                     TextButton(enabled = !busy, onClick = { preview = proPreviewReset(context); message = null }) { Text("Reset preferences") }

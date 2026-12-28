@@ -8,3 +8,7 @@ internal enum class VideoOrder(val label: String, val defaultDescending: Boolean
 }
 internal fun luminaVideoOrder(value: String?): VideoOrder = VideoOrder.entries.firstOrNull { it.name == value } ?: VideoOrder.Recent
 internal val luminaFolderSortLabels = listOf("Name A–Z", "Name Z–A", "Most videos", "Newest video", "Largest folders")
+
+/** Duration appears once on each card; when the badge is not rendered, use details. */
+internal fun luminaDurationInDetails(details: Boolean, badge: Boolean, thumbnails: Boolean): Boolean =
+    details && !(badge && thumbnails)

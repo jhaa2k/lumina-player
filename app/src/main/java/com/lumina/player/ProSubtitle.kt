@@ -196,7 +196,6 @@ fun ProSubtitleControls(
     var encoding by remember(player) { mutableStateOf("Auto") }
     var documentEncoding by remember(player) { mutableStateOf("Auto") }
     var delayMs by remember(player) { mutableIntStateOf(0) }
-    var delayInput by remember(player) { mutableStateOf("0") }
     var syncRange by remember(player) { mutableIntStateOf(2_000) }
     var pending by remember(player) { mutableStateOf<ProSubtitleLoad?>(null) }
     var loadIssue by remember(player) { mutableStateOf<String?>(null) }
@@ -213,7 +212,6 @@ fun ProSubtitleControls(
     }
     fun setDelay(value: Int) {
         delayMs = value.coerceIn(-PRO_SUBTITLE_MAX_OFFSET, PRO_SUBTITLE_MAX_OFFSET)
-        delayInput = delayMs.toString()
         syncRange = luminaSubtitleRange(delayMs, syncRange)
         rememberDocument()
     }
@@ -247,7 +245,6 @@ fun ProSubtitleControls(
             documentEncoding = job.charset
             delayMs = job.delay
             syncRange = luminaSubtitleRange(delayMs, 2_000)
-            delayInput = delayMs.toString()
             loadIssue = null
             rememberDocument()
         } catch (cancel: CancellationException) {
@@ -357,7 +354,6 @@ fun ProSubtitleControls(
                     pending = null
                     delayMs = 0
                     syncRange = 2_000
-                    delayInput = "0"
                     persistIssue = false
                     loadIssue = null
                     itemKey?.let { key -> prefs.edit().remove("${key}_uri").remove("${key}_encoding").remove("${key}_delay").apply() }
@@ -375,7 +371,7 @@ fun ProSubtitleControls(
                 }
                 Text("Subtitle timing", style = MaterialTheme.typography.titleSmall)
                 if (!active) Text("Choose an external subtitle to adjust its timing. Embedded tracks keep their original timing.", style = MaterialTheme.typography.bodySmall)
-                Text("Offset: ${if (delayMs > 0) "+" else ""}${delayMs} ms · positive shows captions later", style = MaterialTheme.typography.bodyMedium)
+                Text("Positive offset shows captions later. Tap the slider value for 1 ms precision, up to ±60 seconds.", style = MaterialTheme.typography.bodySmall)
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     for (amount in listOf(-250, -50, 50, 250)) {
                         TextButton(enabled = active, onClick = { setDelay(delayMs + amount) }, modifier = Modifier.heightIn(min = 48.dp)) {
@@ -384,32 +380,18 @@ fun ProSubtitleControls(
                     }
                     TextButton(enabled = active, onClick = { setDelay(0); syncRange = 2_000 }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Reset sync") }
                 }
-                Text("Adjustment range", style = MaterialTheme.typography.labelLarge)
-                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    luminaSubtitleSyncRanges.forEach { range ->
-                        FilterChip(selected = syncRange == range, onClick = { syncRange = range },
-                            enabled = active && kotlin.math.abs(delayMs) <= range, label = { Text("±${range / 1000}s") },
-                            modifier = Modifier.heightIn(min = 48.dp))
-                    }
+                LuminaPropertyDropdown("Adjustment range", luminaSubtitleSyncRanges.map { "±${it / 1000}s" },
+                    luminaSubtitleSyncRanges.indexOf(syncRange), enabled = active,
+                    optionEnabled = { kotlin.math.abs(delayMs) <= luminaSubtitleSyncRanges[it] }) {
+                    syncRange = luminaSubtitleSyncRanges[it]
                 }
                 LuminaRulerSlider(
                     value = delayMs.toFloat(),
                     onValueChange = { val step = luminaSubtitleStep(syncRange); setDelay((it / step).roundToInt() * step) },
-                    valueRange = -syncRange.toFloat()..syncRange.toFloat(), enabled = active,
+                    valueRange = -syncRange.toFloat()..syncRange.toFloat(), enabled = active, unit = " ms",
+                    exactValueRange = -PRO_SUBTITLE_MAX_OFFSET.toFloat()..PRO_SUBTITLE_MAX_OFFSET.toFloat(),
+                    exactSteps = 0, onExactValueChange = { setDelay(it.roundToInt()) },
                 )
-                val invalidOffset = delayInput.toIntOrNull()?.let { it !in -PRO_SUBTITLE_MAX_OFFSET..PRO_SUBTITLE_MAX_OFFSET } ?: true
-                OutlinedTextField(
-                    value = delayInput, onValueChange = { input ->
-                        if (input.length <= 6) delayInput = input.filter { it.isDigit() || it == '-' }
-                    }, enabled = active, singleLine = true,
-                    label = { Text("Exact offset in ms") },
-                    supportingText = { Text(if (invalidOffset) "Enter −60,000 to 60,000 ms" else "1 ms precision · −60,000 to 60,000") },
-                    isError = active && invalidOffset,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                TextButton(enabled = active && !invalidOffset && delayInput.toIntOrNull() != delayMs,
-                    onClick = { delayInput.toIntOrNull()?.let { setDelay(it) } }) { Text("Apply exact offset") }
                 if (active) Text(
                     if (matched.isEmpty()) "Preview: no cue at this time" else "Preview: $matched",
                     maxLines = 4, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
@@ -506,18 +488,18 @@ internal fun LuminaSubtitleAppearance(style: ProSubtitleStyle, onStyle: (ProSubt
                 }
                 ProSubtitleOptions("Position", style.anchor, proSubtitleAnchors) { onStyle(style.copy(anchor = it)) }
                 if (style.anchor == "Custom") {
-                    Text("Position ${style.fraction}% from top")
-                    LuminaRulerSlider(value = style.fraction.toFloat(), onValueChange = { onStyle(style.copy(fraction = it.roundToInt())) }, valueRange = 8f..85f)
+                    Text("Position from top")
+                    LuminaRulerSlider(value = style.fraction.toFloat(), onValueChange = { onStyle(style.copy(fraction = it.roundToInt())) }, valueRange = 8f..85f, unit = "%")
                 }
                 ProSubtitleOptions("Alignment", style.align, listOf("Left", "Center", "Right")) { onStyle(style.copy(align = it)) }
-                Text("Text opacity ${style.textOpacity}%")
-                LuminaRulerSlider(style.textOpacity.toFloat(), { onStyle(style.copy(textOpacity = it.toInt())) }, valueRange = 10f..100f)
-                Text("Size ${style.scale}%")
+                Text("Text opacity")
+                LuminaRulerSlider(style.textOpacity.toFloat(), { onStyle(style.copy(textOpacity = it.toInt())) }, valueRange = 10f..100f, unit = "%")
+                Text("Size")
                 LuminaRulerSlider(value = style.scale.toFloat(), onValueChange = {
                     onStyle(style.copy(scale = (it / 5).roundToInt() * 5))
-                }, valueRange = 50f..200f, steps = 29)
-                Text("Background ${style.background}%")
-                LuminaRulerSlider(value = style.background.toFloat(), onValueChange = { onStyle(style.copy(background = it.roundToInt())) }, valueRange = 0f..100f)
+                }, valueRange = 50f..200f, steps = 29, unit = "%")
+                Text("Background opacity")
+                LuminaRulerSlider(value = style.background.toFloat(), onValueChange = { onStyle(style.copy(background = it.roundToInt())) }, valueRange = 0f..100f, unit = "%")
                 ProSubtitleSwitch("Bold", style.bold) { onStyle(style.copy(bold = it)) }
                 ProSubtitleSwitch("Italic", style.italic) { onStyle(style.copy(italic = it)) }
                 ProSubtitleSwitch("Outline", style.outline) { onStyle(style.copy(outline = it, shadow = if (it) false else style.shadow)) }

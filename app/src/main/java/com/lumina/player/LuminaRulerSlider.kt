@@ -41,6 +41,9 @@ internal fun LuminaRulerSlider(
     onValueChangeFinished: (() -> Unit)? = null,
     displayScale: Float = 1f,
     unit: String = "",
+    exactValueRange: ClosedFloatingPointRange<Float> = valueRange,
+    exactSteps: Int = steps,
+    onExactValueChange: (Float) -> Unit = onValueChange,
 ) {
     val colors = MaterialTheme.colorScheme
     val active = if (enabled) colors.primary else colors.onSurface.copy(alpha = .38f)
@@ -83,13 +86,13 @@ internal fun LuminaRulerSlider(
         }
     }
     if (editing) {
-        val parsed = luminaNumericValue(input, valueRange, steps, displayScale)
+        val parsed = luminaNumericValue(input, exactValueRange, exactSteps, displayScale)
         AlertDialog(onDismissRequest = { editing = false }, title = { Text("Enter value") },
             text = { OutlinedTextField(input, { input = it.take(18) }, singleLine = true,
-                label = { Text("${displayNumber(valueRange.start * displayScale)} – ${displayNumber(valueRange.endInclusive * displayScale)}$unit") },
-                keyboardOptions = KeyboardOptions(keyboardType = if (valueRange.start < 0f) KeyboardType.Text else KeyboardType.Decimal), isError = parsed == null) },
+                label = { Text("${displayNumber(exactValueRange.start * displayScale)} – ${displayNumber(exactValueRange.endInclusive * displayScale)}$unit") },
+                keyboardOptions = KeyboardOptions(keyboardType = if (exactValueRange.start < 0f) KeyboardType.Text else KeyboardType.Decimal), isError = parsed == null) },
             confirmButton = { TextButton(enabled = parsed != null, onClick = {
-                parsed?.let { onValueChange(it); onValueChangeFinished?.invoke(); editing = false }
+                parsed?.let { onExactValueChange(it); onValueChangeFinished?.invoke(); editing = false }
             }) { Text("Apply") } }, dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel") } })
     }
 }

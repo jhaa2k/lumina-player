@@ -1,6 +1,7 @@
 package com.lumina.player
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -26,7 +27,9 @@ internal fun HomeDock(home: Boolean, onHome: () -> Unit, onFolders: () -> Unit, 
                 val selected = if (home) i == 0 else i == 1
                 val action = listOf(onHome, onFolders, onShare, onSettings)[i]
                 Surface(shape = RoundedCornerShape(19.dp), color = if (selected) colors.primaryContainer else Color.Transparent,
-                    modifier = Modifier.weight(1f).heightIn(min = 56.dp).selectable(selected, role = Role.Tab, onClick = action)
+                    modifier = Modifier.weight(1f).heightIn(min = 56.dp).then(
+                        if (i < 2) Modifier.selectable(selected, role = Role.Tab, onClick = action)
+                        else Modifier.clickable(role = Role.Button, onClick = action))
                         .semantics { contentDescription = when(i) { 1 -> "Browse folders"; 3 -> "Library settings"; else -> label } }) {
                     val ink = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant
                     Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally,

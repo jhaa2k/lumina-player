@@ -95,17 +95,17 @@ internal fun LuminaOverlaySettings(
         onChange(options.copy(accent = if (i == 4) options.accent.takeIf { it < 0 } ?: 0xFF8FE3FF.toInt() else i))
     }
     if (options.accent < 0) LuminaColorEditor(options.accent) { onChange(options.copy(accent = it)) }
-    LuminaPropertyDropdown("Overlay background", listOf("App theme", "Custom color"), if (options.tint == 0) 0 else 1) {
+    LuminaPropertyDropdown("Seek preview background", listOf("App theme", "Custom color"), if (options.tint == 0) 0 else 1) {
         onChange(options.copy(tint = if (it == 0) 0 else options.tint.takeIf { it != 0 } ?: 0xFF202539.toInt()))
     }
     if (options.tint != 0) LuminaColorEditor(options.tint) { onChange(options.copy(tint = it)) }
     }
     HorizontalDivider()
-    LuminaPropertyDropdown("Quick launch shortcut 1", luminaQuickOptions, luminaQuickOptions.indexOf(options.quick)) { i ->
+    LuminaPropertyDropdown("Quick launch shortcut 1", luminaQuickOptions.map(::luminaQuickLabel), luminaQuickOptions.indexOf(options.quick)) { i ->
         val label = luminaQuickOptions[i]
         onChange(options.copy(quick = label, quick2 = if (options.quick2 == label) "Off" else options.quick2))
     }
-    LuminaPropertyDropdown("Quick launch shortcut 2", luminaQuickOptions, luminaQuickOptions.indexOf(options.quick2),
+    LuminaPropertyDropdown("Quick launch shortcut 2", luminaQuickOptions.map(::luminaQuickLabel), luminaQuickOptions.indexOf(options.quick2),
         optionEnabled = { luminaQuickOptions[it] == "Off" || luminaQuickOptions[it] != options.quick }) {
         onChange(options.copy(quick2 = luminaQuickOptions[it]))
     }
@@ -113,6 +113,18 @@ internal fun LuminaOverlaySettings(
 }
 
 internal val luminaQuickOptions = listOf("Off", "Captions", "Equalizer", "Audio", "Playback", "Picture", "Go to time", "Video info")
+
+// Existing backup and preference IDs stay unchanged, but every entry point uses the same visible name.
+internal fun luminaQuickLabel(key: String): String = when (key) {
+    "Captions" -> "Subtitle tools"
+    "Audio" -> "Audio tracks"
+    "Playback" -> "Playback tools"
+    "Picture" -> "Brightness and volume"
+    "Video info" -> "Video information"
+    else -> key
+}
+internal fun luminaActiveQuickTools(first: String, second: String): List<String> =
+    listOf(first, second).distinct().filter { it in luminaQuickOptions && it != "Off" }
 
 @Composable
 private fun ControlSwitch(label: String, enabled: Boolean, update: (Boolean) -> Unit) {

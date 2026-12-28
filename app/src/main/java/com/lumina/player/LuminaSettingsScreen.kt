@@ -30,10 +30,8 @@ import androidx.compose.ui.unit.dp
 internal fun LuminaSettingsScreen(
     prefs: SharedPreferences,
     mode: Int, setMode: (Int) -> Unit,
-    grid: Boolean, setGrid: (Boolean) -> Unit,
     incognito: Boolean, onIncognito: () -> Unit,
     appLockEnabled: Boolean, toggleLock: () -> Unit, lockNow: () -> Unit,
-    onFolders: () -> Unit, onShare: () -> Unit, onScan: () -> Unit, canScan: Boolean,
     onChanged: () -> Unit, onBack: () -> Unit,
 ) {
     var category by rememberSaveable { mutableStateOf<String?>(null) }
@@ -61,10 +59,7 @@ internal fun LuminaSettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     @Suppress("UNUSED_VARIABLE") val refreshToken = generation
                     when (current) {
-                        null -> LuminaSettingsHub(prefs, mode, onOpen = { category = it.name },
-                            onBackground = { flag("pro_background_allowed", it) },
-                            onHidden = { flag("library_show_hidden", it) },
-                            onScan = if (canScan) onScan else null, onShare = onShare)
+                        null -> LuminaSettingsHub(mode, onOpen = { category = it.name })
 
                         LuminaPage.Appearance -> LuminaSection {
                             LuminaChoices("Theme", listOf("System", "Light", "Dark", "AMOLED"), mode, setMode)
@@ -88,19 +83,12 @@ internal fun LuminaSettingsScreen(
                                 rotations.indexOfFirst { it.name == prefs.getString("screen_default", "Auto") }.coerceAtLeast(0)) {
                                 string("screen_default", rotations[it].name)
                             }
-                            val frames = ProFrameMode.values().filter { it != ProFrameMode.Fill }
-                            val framing = prefs.getString("player_fit", "Fit").let { if (it == "Fill") "Crop" else it }
-                            LuminaChoices("Video framing", frames.map { it.label },
-                                frames.indexOfFirst { it.name == framing }.coerceAtLeast(0)) {
-                                string("player_fit", frames[it].name)
-                            }
                             val modes = listOf("Last", "Start", "Ask")
                             LuminaChoices("Resume", listOf("Last position", "Start over", "Ask"),
                                 modes.indexOf(prefs.getString("pro_resume_mode", "Last")).coerceAtLeast(0)) { string("pro_resume_mode", modes[it]) }
                             val speeds = listOf(50, 75, 100, 125, 150, 200)
                             LuminaChoices("Default playback speed", listOf("0.5×", "0.75×", "1×", "1.25×", "1.5×", "2×"),
                                 speeds.indexOf(prefs.getInt("player_speed", 100)).takeIf { it >= 0 } ?: 2) { number("player_speed", speeds[it]) }
-                            LuminaToggle("Preserve pitch", prefs.getBoolean("pro_pitch_lock", true)) { flag("pro_pitch_lock", it) }
                             LuminaToggle("Seek-bar frame previews", prefs.getBoolean("player_seek_previews", true)) { flag("player_seek_previews", it) }
                             LuminaToggle("Auto-play next", prefs.getBoolean("pro_autonext", true)) { flag("pro_autonext", it) }
                             LuminaToggle("Keep screen awake while paused", prefs.getBoolean("pro_keep_awake_paused", false)) { flag("pro_keep_awake_paused", it) }
@@ -126,34 +114,21 @@ internal fun LuminaSettingsScreen(
                             }
                             Text("Above 100% changes only this video. Use low volume with headphones; device audio limits still apply.",
                                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                            LuminaToggle("Fade out with sleep timer", prefs.getBoolean("pro_sleep_fade", true)) { flag("pro_sleep_fade", it) }
+                            LuminaToggle("Allow background audio", prefs.getBoolean("pro_background_allowed", true)) { flag("pro_background_allowed", it) }
                         }
                         LuminaPage.Library -> LuminaSection {
-                            LuminaChoices("Layout", listOf("List", "Grid"), if (grid) 1 else 0) { setGrid(it == 1) }
-                            if (grid) LuminaChoices("Grid columns", listOf("2", "3", "4"),
+                            LuminaChoices("Grid columns", listOf("2", "3", "4"),
                                 prefs.getInt("library_grid_columns", 2).coerceIn(2, 4) - 2) { number("library_grid_columns", it + 2) }
-                            if (grid) Text("Columns adapt to narrow screens and larger text.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                            val order = luminaVideoOrder(prefs.getString("library_sort", "Recent"))
-                            LuminaChoices("Sort videos by", VideoOrder.entries.map { it.label }, order.ordinal) {
-                                val chosen = VideoOrder.entries[it]
-                                prefs.edit().putString("library_sort", chosen.name)
-                                    .putBoolean("library_sort_desc", chosen.defaultDescending).apply()
-                                refresh()
-                            }
-                            LuminaChoices("Direction", listOf("Ascending", "Descending"),
-                                if (prefs.getBoolean("library_sort_desc", order.defaultDescending)) 1 else 0) { flag("library_sort_desc", it == 1) }
-                            LuminaChoices("Sort folders by", luminaFolderSortLabels,
-                                prefs.getInt("library_folder_sort", 0).coerceIn(luminaFolderSortLabels.indices)) { number("library_folder_sort", it) }
+                            Text("Switch list/grid or change sort and filters directly in the library. Grid columns adapt to narrow screens and larger text.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                             LuminaToggle("Compact cards", prefs.getBoolean("library_compact", false)) { flag("library_compact", it) }
                             LuminaToggle("Show folder under file names", prefs.getBoolean("library_show_folder", true)) { flag("library_show_folder", it) }
                             LuminaToggle("Show file thumbnails", prefs.getBoolean("library_thumbnails", true)) { flag("library_thumbnails", it) }
                             LuminaToggle("File sizes", prefs.getBoolean("library_sizes", true)) { flag("library_sizes", it) }
-                            LuminaToggle("Duration in details", prefs.getBoolean("library_duration", true)) { flag("library_duration", it) }
+                            LuminaToggle("Duration in details when no thumbnail badge", prefs.getBoolean("library_duration", true)) { flag("library_duration", it) }
                             LuminaToggle("Resolution in details", prefs.getBoolean("library_resolution", false)) { flag("library_resolution", it) }
                             LuminaToggle("Duration on thumbnails", prefs.getBoolean("library_duration_badge", true)) { flag("library_duration_badge", it) }
                             LuminaToggle("Queue folder when opening a video", prefs.getBoolean("library_queue", true)) { flag("library_queue", it) }
                             LuminaToggle("Continue watching card", prefs.getBoolean("library_resume_card", true)) { flag("library_resume_card", it) }
-                            LuminaSettingAction("Manage folders", onClick = onFolders)
                         }
                         LuminaPage.Captions -> LuminaSection {
                             val languages = listOf("Auto", "en", "hi", "or", "es", "fr", "ja", "ko", "zh", "ar")
@@ -183,18 +158,17 @@ internal fun LuminaSettingsScreen(
 
 private enum class LuminaPage(val title: String, val detail: String, val icon: Mark) {
     Appearance("Appearance", "Theme and accent colors", Mark.Brightness),
-    Playback("Playback", "Rotation, fit and resume", Mark.Play),
+    Playback("Playback", "Default rotation, speed and resume", Mark.Play),
     Controls("Player controls", "Timeline, transport and gestures", Mark.Settings),
     Popups("Player pop-ups", "Transparency, blur and panel colors", Mark.PictureInPicture),
-    Audio("Audio", "Equalizer and sleep fade", Mark.Equalizer),
+    Audio("Audio", "Equalizer, volume and background audio", Mark.Equalizer),
     Library("Library & files", "Layout, thumbnails and folders", Mark.Folder),
     Captions("Captions", "Subtitle font and contrast", Mark.Captions),
     Privacy("Privacy & data", "App lock, incognito and backup", Mark.Lock),
 }
 
 @Composable
-private fun LuminaSettingsHub(prefs: SharedPreferences, mode: Int, onOpen: (LuminaPage) -> Unit,
-    onBackground: (Boolean) -> Unit, onHidden: (Boolean) -> Unit, onScan: (() -> Unit)?, onShare: () -> Unit) {
+private fun LuminaSettingsHub(mode: Int, onOpen: (LuminaPage) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Text("Personalize Lumina", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
     val theme = listOf("System","Light","Dark","AMOLED").getOrElse(mode) { "System" }
@@ -205,19 +179,15 @@ private fun LuminaSettingsHub(prefs: SharedPreferences, mode: Int, onOpen: (Lumi
     SettingsGroup("Playback") {
         LuminaCategoryTile(LuminaPage.Playback, "Resume, speed & rotation") { onOpen(LuminaPage.Playback) }
         LuminaCategoryTile(LuminaPage.Controls, "Gestures & controls") { onOpen(LuminaPage.Controls) }
-        LuminaToggle("Allow background audio", prefs.getBoolean("pro_background_allowed", true), onBackground)
     }
     SettingsGroup("Subtitles and audio") {
         LuminaCategoryTile(LuminaPage.Captions, "Language & style") { onOpen(LuminaPage.Captions) }
-        LuminaCategoryTile(LuminaPage.Audio, "Equalizer & volume") { onOpen(LuminaPage.Audio) }
+        LuminaCategoryTile(LuminaPage.Audio, "Equalizer, volume & background audio") { onOpen(LuminaPage.Audio) }
     }
     SettingsGroup("Library") {
         LuminaCategoryTile(LuminaPage.Library, "Folders & display") { onOpen(LuminaPage.Library) }
-        LuminaToggle("Show hidden folders", prefs.getBoolean("library_show_hidden", false), onHidden)
-        if (onScan != null) LuminaSettingAction("Scan for videos", onScan)
     }
-    SettingsGroup("Sharing and privacy") {
-        LuminaSettingAction("Share & receive videos", onShare)
+    SettingsGroup("Privacy") {
         LuminaCategoryTile(LuminaPage.Privacy, "Lock, incognito & backup") { onOpen(LuminaPage.Privacy) }
     }
     Text("Changes save automatically · Offline", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)

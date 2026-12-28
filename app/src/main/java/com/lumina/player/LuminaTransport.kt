@@ -188,9 +188,9 @@ internal fun LuminaTransport(
                 // Position follows the actual thumb, keeping the complete preview on screen.
                 BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 5.dp)) {
                     val cardWidth = (if (compact) 120.dp else 160.dp).coerceAtMost(maxWidth)
-                    val offset = luminaPreviewOffset(maxWidth.value, cardWidth.value, drag, 9f).dp
+                    val offset = luminaPreviewOffset(maxWidth.value, cardWidth.value, drag, luminaTimelineInset(thumbDp)).dp
                     Column(Modifier.absoluteOffset(x = offset).width(cardWidth)
-                        .clip(RoundedCornerShape(radius.coerceIn(0, 24).dp)).background(pill).padding(5.dp),
+                        .clip(RoundedCornerShape(radius.coerceIn(0, 40).dp)).background(pill).padding(5.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         if (seekPreviewEnabled) {
                             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9)
@@ -289,7 +289,7 @@ private fun LuminaSeekTimeline(
     val startScrub by rememberUpdatedState(onStart)
     val moveScrub by rememberUpdatedState(onMove)
     val endScrub by rememberUpdatedState(onEnd)
-    val inset = 9.dp
+    val inset = luminaTimelineInset(thumbDp).dp
     val input = if (!enabled) Modifier else Modifier
         .onKeyEvent {
             if (it.type != KeyEventType.KeyDown) false
@@ -365,6 +365,9 @@ private fun luminaTransportTime(ms: Long): String {
     return if (hours > 0) String.format(Locale.ROOT, "%d:%02d:%02d", hours, minutes, seconds)
     else String.format(Locale.ROOT, "%02d:%02d", minutes, seconds)
 }
+
+/** Dragged knob grows by 2dp. Reserve that diameter's radius even at both ends. */
+internal fun luminaTimelineInset(thumbDp: Int): Float = maxOf(9f, thumbDp.coerceIn(3, 9) + 2f)
 
 /** Left edge of the preview, in the same coordinate space as the seek canvas. */
 internal fun luminaPreviewOffset(width: Float, cardWidth: Float, fraction: Float, inset: Float): Float {

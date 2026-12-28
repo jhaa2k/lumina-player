@@ -108,6 +108,13 @@ adb shell wm size reset
 adb shell settings put system font_scale 1.0
 start_intent -a android.intent.action.MAIN
 find_label 'Open file'
+tap_label 'Share'
+find_label 'Share videos'
+if node_center 'Open video from storage' >/dev/null 2>&1 || node_center 'Share from gallery to Lumina' >/dev/null 2>&1; then
+  echo 'Duplicate open/share action remains in sharing sheet' >&2; exit 1
+fi
+adb exec-out screencap -p > dist/screenshots/21-share-single.png
+tap_label 'Close Share & receive'
 tap_label 'Browse folders'
 tap_label 'Library actions'
 find_label 'Browse storage folders'
@@ -115,6 +122,7 @@ tap_label 'Close Library actions'
 if grep -Eq 'Open URL|Connect to WebDAV' "$fixture/window.xml"; then exit 1; fi
 tap_label 'Library settings'
 find_label 'Personalize Lumina'
+if node_center 'Share & receive videos' >/dev/null 2>&1; then echo 'Share is duplicated in Settings' >&2; exit 1; fi
 adb exec-out screencap -p > dist/screenshots/01-settings-hub.png
 tap_label 'Appearance'
 tap_label 'Select Accent'
@@ -125,11 +133,11 @@ adb shell run-as com.lumina.player cat shared_prefs/lumina.xml | grep -F 'name="
 adb exec-out screencap -p > dist/screenshots/01-settings.png
 tap_label 'Back to settings'
 tap_label 'Library & files'
-tap_label 'Select Sort videos by'
-tap_label 'Resolution'
-adb shell run-as com.lumina.player cat shared_prefs/lumina.xml | grep -F '<string name="library_sort">Resolution</string>'
-tap_label 'Select Sort videos by'
-tap_label 'Date added'
+find_label 'Select Grid columns'
+if node_center 'Select Sort videos by' >/dev/null 2>&1 || node_center 'Select Layout' >/dev/null 2>&1; then
+  echo 'Library actions duplicated in Settings' >&2; exit 1
+fi
+adb exec-out screencap -p > dist/screenshots/22-library-preferences.png
 tap_label 'Back to settings'
 tap_label 'Back from settings'
 echo 'Verified: arrowless property dropdowns select and persist values'
@@ -176,6 +184,7 @@ tap_label 'Select videos'
 find_label '0 selected'
 tap_label 'Select all'
 find_label '2 selected'
+find_label 'Share videos'
 tap_label 'Exit selection'
 tap_label 'Details for library-portrait.mp4'
 find_label 'Rename video'
@@ -204,6 +213,7 @@ if node_center 'library-landscape.mp4' >/dev/null 2>&1; then
 fi
 tap_label 'Details for library-portrait.mp4'
 find_label 'File details'
+find_label 'Share video'
 tap_label 'Close File details'
 tap_label 'Filters · 1'
 tap_label 'Reset filters'
@@ -317,6 +327,7 @@ read -r grid_x grid_y <<< "$(find_label 'Playback options panel')"
 echo "Portrait options header: ($grid_x, $grid_y) of $w x $h"
 [[ "$grid_y" -gt "$(( h / 4 ))" ]]
 find_label 'Audio tracks'
+if node_center 'Lock controls' >/dev/null 2>&1; then echo 'Duplicate lock action in playback options' >&2; exit 1; fi
 adb exec-out screencap -p > dist/screenshots/08-playback-grid-portrait.png
 tap_label 'Audio tracks'
 read -r audio_x audio_y <<< "$(find_label 'Audio tracks')"

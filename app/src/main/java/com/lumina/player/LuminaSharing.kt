@@ -6,6 +6,9 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 
+internal const val LUMINA_SHARE_VIDEO = "Share video"
+internal const val LUMINA_SHARE_VIDEOS = "Share videos"
+
 /** A fresh request for each Android Open with or Share delivery, including warm launches. */
 internal data class LuminaOpenRequest(val uris: List<Uri>, val received: Long, val invalid: Boolean = false)
 
@@ -50,7 +53,7 @@ internal fun luminaShareVideos(context: Context, uris: List<Uri>): Boolean {
     val send = luminaShareIntent(uris) ?: return false
     // System chooser exposes available Quick Share, Bluetooth and other recipients.
     return runCatching {
-        context.startActivity(Intent.createChooser(send, "Share video to app or device"))
+        context.startActivity(Intent.createChooser(send, if (uris.distinct().size == 1) LUMINA_SHARE_VIDEO else LUMINA_SHARE_VIDEOS))
         true
     }.getOrDefault(false)
 }

@@ -230,7 +230,7 @@ internal fun ProPlaybackControls(player: ExoPlayer, visible: Boolean, hasQueue: 
                 Modifier.fillMaxWidth().heightIn(max = 500.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Text("Speed: " + String.format(Locale.US, "%.2f×", scrubbed), style = MaterialTheme.typography.titleSmall)
+                Text("Playback speed", style = MaterialTheme.typography.titleSmall)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Preserve pitch", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                     Switch(checked = preservePitch, enabled = canSetSpeed, onCheckedChange = { enabled ->
@@ -253,25 +253,21 @@ internal fun ProPlaybackControls(player: ExoPlayer, visible: Boolean, hasQueue: 
                     },
                     valueRange = .25f..4f,
                     steps = 74,
+                    unit = "×",
                     enabled = canSetSpeed,
                 )
                 if (!canSetSpeed) Text("Speed control isn’t available for this source.")
 
                 HorizontalDivider()
-                Text("Repeat", style = MaterialTheme.typography.titleSmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Off", "Video", "Queue").forEach { option ->
-                        FilterChip(
-                            selected = option == if (!hasQueue && repeat == "Queue") "Off" else repeat,
-                            onClick = {
-                                repeat = option
-                                settings.edit().putString("pro_repeat_mode", option).apply()
-                                player.repeatMode = if (option == "Video") Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
-                            },
-                            enabled = sleep != ProSleep.EndOfVideo && (option != "Queue" || hasQueue),
-                            label = { Text(option) },
-                        )
-                    }
+                val repeatOptions = listOf("Off", "Video", "Queue")
+                val activeRepeat = if (!hasQueue && repeat == "Queue") "Off" else repeat
+                LuminaPropertyDropdown("Repeat", repeatOptions, repeatOptions.indexOf(activeRepeat).coerceAtLeast(0),
+                    enabled = sleep != ProSleep.EndOfVideo,
+                    optionEnabled = { it != 2 || hasQueue }) { index ->
+                    val option = repeatOptions[index]
+                    repeat = option
+                    settings.edit().putString("pro_repeat_mode", option).apply()
+                    player.repeatMode = if (option == "Video") Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
                 }
                 Text("A–B loop", style = MaterialTheme.typography.titleSmall)
                 val a = markerA
