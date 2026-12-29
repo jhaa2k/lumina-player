@@ -64,7 +64,7 @@ internal fun HomeDock(
                         LuminaMark(icon, if (active) Color(0xFF111116) else colors.onSurface, Modifier.size(21.dp))
                         if (active) {
                             Spacer(Modifier.width(7.dp))
-                            Text(label, color = colors.onPrimaryContainer, style = MaterialTheme.typography.labelLarge,
+                            Text(label, color = Color(0xFF111116), style = MaterialTheme.typography.labelLarge,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
