@@ -10,6 +10,8 @@ import android.net.Uri
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -20,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,6 +71,7 @@ internal fun LuminaTransport(
     tint: Color = Color(0xFF171B1D), chrome: LuminaOverlayPalette? = null, radius: Int = 32,
     remaining: Boolean = false, onToggleTime: () -> Unit = {}, lineDp: Int = 2, thumbDp: Int = 4,
     mediaUri: Uri? = null, seekPreviewEnabled: Boolean = true,
+    qualityLabel: String = "Auto", onQuickAction: (String) -> Unit = {},
 ) {
     var playing by remember(player) { mutableStateOf(false) }
     var position by remember(player) { mutableLongStateOf(player.currentPosition.coerceAtLeast(0L)) }
@@ -154,9 +158,9 @@ internal fun LuminaTransport(
             horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (showSkip) LuminaTransportButton(
-                Mark.SeekBack, "Back ${interval / 1000} seconds", seekable, 48.dp, foreground,
-            ) { seek(player.currentPosition - interval) }
+            if (showSkip) LuminaSkipControl(Mark.SeekBack, (interval / 1000).toString(), "Back ${interval / 1000} seconds", seekable, foreground) {
+                seek(player.currentPosition - interval)
+            }
             LuminaTransportButton(
                 if (playing) Mark.Pause else Mark.Play,
                 if (playing) "Pause" else "Play",
@@ -172,9 +176,9 @@ internal fun LuminaTransport(
                 }
                 reportActivity()
             }
-            if (showSkip) LuminaTransportButton(
-                Mark.SeekForward, "Forward ${interval / 1000} seconds", seekable, 48.dp, foreground,
-            ) { seek(player.currentPosition + interval) }
+            if (showSkip) LuminaSkipControl(Mark.SeekForward, (interval / 1000).toString(), "Forward ${interval / 1000} seconds", seekable, foreground) {
+                seek(player.currentPosition + interval)
+            }
         }
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
@@ -220,7 +224,9 @@ internal fun LuminaTransport(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(luminaTransportTime(preview), color = foreground, style = MaterialTheme.typography.labelMedium.luminaVideoShadow(foreground))
+                Text(luminaTransportTime(preview), color = foreground,
+                    modifier = Modifier.background(pill.copy(alpha = .92f), RoundedCornerShape(24.dp)).padding(horizontal = 12.dp, vertical = 5.dp),
+                    style = MaterialTheme.typography.labelMedium.luminaVideoShadow(foreground))
                 Text(if (duration <= 0) "--:--" else if (remaining) "−" + luminaTransportTime((duration - preview).coerceAtLeast(0)) else luminaTransportTime(duration), color = foreground,
                     modifier = Modifier.clickable(enabled = duration > 0, role = Role.Button,
                         onClickLabel = if (remaining) "Show total duration" else "Show remaining time") {
@@ -254,7 +260,54 @@ internal fun LuminaTransport(
                 onKeyboardStep = { direction -> seek(player.currentPosition + direction * interval) },
             )
             }
+            Surface(
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp, bottom = 2.dp),
+                shape = RoundedCornerShape(32.dp),
+                color = Color(0xFF17171D).copy(alpha = .94f),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .12f)),
+            ) {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    listOf("Zoom", "Speed", "Subs", "Audio", qualityLabel).forEach { label ->
+                        Row(
+                            Modifier.clickable { onQuickAction(label); reportActivity() }.padding(horizontal = 3.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val mark = when (label) {
+                                "Zoom" -> Mark.Expand
+                                "Speed" -> Mark.Clock
+                                "Subs" -> Mark.Captions
+                                "Audio" -> Mark.Sound
+                                else -> Mark.Info
+                            }
+                            LuminaMark(mark, Color.White, Modifier.size(19.dp))
+                            Text(
+                                if (label == "Speed") "${player.playbackParameters.speed}x" else label,
+                                color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun LuminaSkipControl(mark: Mark, seconds: String, label: String, enabled: Boolean, tint: Color, onClick: () -> Unit) {
+    Row(
+        Modifier.clickable(enabled = enabled, onClickLabel = label, onClick = onClick)
+            .heightIn(min = 48.dp).padding(horizontal = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LuminaVideoMark(mark, tint.copy(alpha = if (enabled) 1f else .37f), Modifier.size(29.dp))
+        Text(seconds, color = tint.copy(alpha = if (enabled) 1f else .37f),
+            style = MaterialTheme.typography.titleSmall)
     }
 }
 

@@ -16,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -25,6 +26,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -33,7 +35,7 @@ internal fun LuminaSettingsScreen(
     mode: Int, setMode: (Int) -> Unit,
     incognito: Boolean, onIncognito: () -> Unit,
     appLockEnabled: Boolean, toggleLock: () -> Unit, lockNow: () -> Unit,
-    onChanged: () -> Unit, onBack: () -> Unit,
+    onChanged: () -> Unit, onBack: () -> Unit, onLibrary: () -> Unit,
 ) {
     var category by rememberSaveable { mutableStateOf<String?>(null) }
     var sheet by rememberSaveable { mutableStateOf("") }
@@ -50,8 +52,10 @@ internal fun LuminaSettingsScreen(
     Box(Modifier.fillMaxSize().background(colors.background).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 680.dp).fillMaxSize()) {
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                ActionMark(Mark.Back, if (current == null) "Back from settings" else "Back to settings", colors.onSurface, close)
-                Text(current?.title ?: "Settings", color = colors.onBackground, style = if (current == null) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,
+                if (current != null) ActionMark(Mark.Back, "Back to settings", colors.onSurface, close)
+                else Spacer(Modifier.width(8.dp))
+                Text(current?.title ?: "Settings", color = colors.onBackground,
+                    style = if (current == null) MaterialTheme.typography.headlineLarge.copy(fontSize = 32.sp) else MaterialTheme.typography.titleLarge,
                     modifier = Modifier.weight(1f).padding(end = 8.dp).semantics { heading() })
             }
             if (current != null) HorizontalDivider(color = colors.outlineVariant.copy(alpha = .6f))
@@ -60,14 +64,14 @@ internal fun LuminaSettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     @Suppress("UNUSED_VARIABLE") val refreshToken = generation
                     when (current) {
-                        null -> LuminaSettingsHub(mode, prefs.getInt("appearance_accent", 0), onOpen = { category = it.name })
+                        null -> LuminaSettingsHub(mode, prefs, setMode, onChanged, onOpen = { category = it.name })
 
                         LuminaPage.Appearance -> LuminaSection {
                             LuminaChoices("Theme", listOf("System", "Light", "Dark", "AMOLED"), mode, setMode)
                             val motionModes = listOf("Smooth", "Fast", "Off")
                             LuminaChoices("UI transitions", motionModes, motionModes.indexOf(prefs.getString("ui_motion", "Smooth")).coerceAtLeast(0)) { string("ui_motion", motionModes[it]) }
                             Text("Fast reduces animation time; Off disables Lumina custom transitions.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                            val accents = listOf("Aurora", "Violet", "Ocean", "Amber", "Custom")
+                            val accents = listOf("Lime", "Violet", "Ocean", "Amber", "Custom")
                             val selected = prefs.getInt("appearance_accent", 0)
                             LuminaChoices("Accent", accents, if (selected < 0) 4 else selected) {
                                 number("appearance_accent", if (it == 4) prefs.getInt("appearance_custom", 0xFF8FE3FF.toInt()) else it)
@@ -115,7 +119,7 @@ internal fun LuminaSettingsScreen(
                             }
                             Text("Above 100% changes only this video. Use low volume with headphones; device audio limits still apply.",
                                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                            LuminaToggle("Allow background audio", prefs.getBoolean("pro_background_allowed", true)) { flag("pro_background_allowed", it) }
+                            LuminaToggle("Allow background audio", prefs.getBoolean("pro_background_allowed", false)) { flag("pro_background_allowed", it) }
                         }
                         LuminaPage.Library -> LuminaSection {
                             LuminaChoices("Grid columns", listOf("2", "3", "4"),
@@ -148,6 +152,9 @@ internal fun LuminaSettingsScreen(
                     Spacer(Modifier.height(16.dp))
                 }
             }
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                HomeDock(selected = 2, onHome = onBack, onLibrary = onLibrary, onSettings = {})
+            }
         }
     }
     when (sheet) {
@@ -169,66 +176,85 @@ private enum class LuminaPage(val title: String, val detail: String, val icon: M
 }
 
 @Composable
-private fun LuminaSettingsHub(mode: Int, accent: Int, onOpen: (LuminaPage) -> Unit) {
+private fun LuminaSettingsHub(
+    mode: Int,
+    prefs: SharedPreferences,
+    setMode: (Int) -> Unit,
+    onChanged: () -> Unit,
+    onOpen: (LuminaPage) -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
-    Text("Personalize Lumina", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
-        modifier = Modifier.padding(start = 2.dp, bottom = 2.dp))
-    val theme = listOf("System","Light","Dark","AMOLED").getOrElse(mode) { "System" }
-    Surface(onClick = { onOpen(LuminaPage.Appearance) }, modifier = Modifier.fillMaxWidth().clearAndSetSemantics {
-        contentDescription = "Appearance"
-        role = Role.Button
-        onClick { onOpen(LuminaPage.Appearance); true }
-    }, shape = RoundedCornerShape(18.dp), color = colors.surfaceContainer) {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                LuminaMark(Mark.Brightness, colors.primary, Modifier.size(26.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Appearance", style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
-                    Text("Theme · $theme", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                }
-                LuminaMark(Mark.ChevronRight, colors.onSurfaceVariant, Modifier.size(18.dp))
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                LuminaThemeSwatch("Dark", luminaAppScheme(true, accent, mode == 3), mode == 2 || mode == 3, Modifier.weight(1f))
-                LuminaThemeSwatch("Light", luminaAppScheme(false, accent, false), mode == 1, Modifier.weight(1f))
+    Text("Appearance", style = MaterialTheme.typography.titleLarge, color = colors.onSurface,
+        modifier = Modifier.padding(top = 10.dp, bottom = 12.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("Dark", "Light", "System").forEachIndexed { index, label ->
+            val value = listOf(2, 1, 0)[index]
+            val active = mode == value || (index == 0 && mode == 3)
+            Box(Modifier.clip(RoundedCornerShape(28.dp))
+                .background(if (active) Color.White else Color(0xFF1C1C24))
+                .clickable { setMode(value) }) {
+                Text(label, color = if (active) Color(0xFF111116) else colors.onSurface,
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                    style = MaterialTheme.typography.titleSmall)
             }
         }
     }
-    // One entry per actual settings category. These are not extra toggles.
+    Text("Playback", style = MaterialTheme.typography.titleLarge, color = colors.onSurface,
+        modifier = Modifier.padding(top = 24.dp, bottom = 10.dp))
+    ReferenceSettingSwitch("Swipe gestures", "Volume and brightness", prefs.getBoolean("player_gestures", true)) {
+        prefs.edit().putBoolean("player_gestures", it).apply(); onChanged()
+    }
+    ReferenceSettingSwitch("Resume playback", "Start where you left off", prefs.getString("pro_resume_mode", "Last") != "Start") {
+        prefs.edit().putString("pro_resume_mode", if (it) "Last" else "Start").apply(); onChanged()
+    }
+    ReferenceSettingSwitch("Background play", "Keep audio running", prefs.getBoolean("pro_background_allowed", false)) {
+        prefs.edit().putBoolean("pro_background_allowed", it).apply(); onChanged()
+    }
+    Text("Language and subtitles", style = MaterialTheme.typography.titleLarge, color = colors.onSurface,
+        modifier = Modifier.padding(top = 24.dp, bottom = 10.dp))
+    ReferenceSettingLink(Mark.Info, "App language", prefs.getString("app_language", "English") ?: "English") { onOpen(LuminaPage.Captions) }
+    ReferenceSettingLink(Mark.Captions, "Subtitle style", "Size, color, background") { onOpen(LuminaPage.Captions) }
+    Text("More settings", style = MaterialTheme.typography.titleLarge, color = colors.onSurface,
+        modifier = Modifier.padding(top = 24.dp, bottom = 8.dp))
     listOf(
-        LuminaPage.Library to "Layout, thumbnails & folders",
-        LuminaPage.Playback to "Resume, speed & rotation",
-        LuminaPage.Audio to "Equalizer, volume & background audio",
-        LuminaPage.Captions to "Subtitle language & style",
-        LuminaPage.Controls to "Gestures, timeline & transport",
-        LuminaPage.Popups to "Transparency, blur & panel colors",
-        LuminaPage.Privacy to "Lock, incognito & local backup",
+        LuminaPage.Library to "Folders, videos and library layout",
+        LuminaPage.Playback to "Speed, skip, autoplay and rotation",
+        LuminaPage.Audio to "Audio tracks and equalizer",
+        LuminaPage.Controls to "Player controls and gesture sensitivity",
+        LuminaPage.Popups to "Transparency, blur and panel styling",
+        LuminaPage.Privacy to "App lock, history and data backup",
     ).forEach { (page, detail) -> LuminaCategoryTile(page, detail) { onOpen(page) } }
     Text("Changes save automatically · Offline", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
-        modifier = Modifier.padding(horizontal = 2.dp, vertical = 8.dp))
+        modifier = Modifier.padding(horizontal = 2.dp, vertical = 12.dp))
 }
 
-/** Decorative theme samples; the surrounding Appearance card is the single navigation target. */
 @Composable
-private fun LuminaThemeSwatch(label: String, scheme: ColorScheme, selected: Boolean, modifier: Modifier) {
+private fun ReferenceSettingSwitch(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Box(Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(12.dp))
-            .background(if (selected) colors.primary else colors.outlineVariant).padding(2.dp)
-            .clip(RoundedCornerShape(10.dp)).background(scheme.background).padding(7.dp)) {
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Box(Modifier.width(30.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(scheme.onSurfaceVariant))
-                Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(6.dp)).background(scheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
-                    LuminaMark(Mark.Play, scheme.primary, Modifier.size(20.dp))
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    repeat(3) { Box(Modifier.weight(1f).height(7.dp).clip(RoundedCornerShape(3.dp)).background(scheme.surfaceContainerHighest)) }
-                }
-            }
-            if (selected) Box(Modifier.align(Alignment.TopEnd).size(18.dp).clip(RoundedCornerShape(9.dp)).background(scheme.primary),
-                contentAlignment = Alignment.Center) { LuminaMark(Mark.Check, scheme.onPrimary, Modifier.size(14.dp)) }
+    Row(Modifier.fillMaxWidth().heightIn(min = 72.dp)
+        .toggleable(checked, role = Role.Switch, onValueChange = onChange)
+        .padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+            Text(subtitle, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
         }
-        Text(label, color = if (selected) colors.primary else colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun ReferenceSettingLink(mark: Mark, title: String, subtitle: String, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().heightIn(min = 82.dp).clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Box(Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(colors.surfaceContainer),
+            contentAlignment = Alignment.Center) {
+            LuminaMark(mark, colors.primary, Modifier.size(25.dp))
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+            Text(subtitle, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+        }
     }
 }
 
