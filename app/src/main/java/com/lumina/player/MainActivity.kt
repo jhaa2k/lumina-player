@@ -790,9 +790,9 @@ private fun Library(mode: Int, recent: RecentVideo?, library: ProLibraryStore, b
                 }
             } else LibraryNavigation(
                 showTabs = folder == null && !searching, selected = if (homePage) 0 else tab, onTab = ::pickTab,
-                showFilters = granted && videos.isNotEmpty(), activeFilters = activeFilters, hidden = showHidden,
+                showFilters = granted && videos.isNotEmpty() && tab != 0, activeFilters = activeFilters, hidden = showHidden,
                 onSort = { sheet = "sort" }, onFilters = { sheet = "filter" },
-                onActions = if (homePage) null else ({ sheet = "actions" }),
+                onActions = if (homePage || (tab == 0 && folder == null)) null else ({ sheet = "actions" }),
             )
             key(tab, folder, homePage) {
                 LazyVerticalGrid(
@@ -851,12 +851,12 @@ private fun Library(mode: Int, recent: RecentVideo?, library: ProLibraryStore, b
                             }
                         }
                     } else {
-                        item(key = "list-heading", span = { GridItemSpan(maxLineSpan) }) {
+                        if (!folderPage) item(key = "list-heading", span = { GridItemSpan(maxLineSpan) }) {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 val count = if (folderPage) groups.size else files.size
                                 Text(if (folderPage) if (count == 1) "1 folder" else "$count folders" else if (count == 1) "1 video" else "$count videos",
                                     color = colors.onBackground, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f).semantics { heading() })
-                                if (!folderPage && files.isNotEmpty() && !selecting) {
+                                if (!folderPage && !selecting) {
                                     ActionMark(Mark.Check, "Select videos", colors.onSurface) { selecting = true; selected = emptySet() }
                                     ActionMark(Mark.Shuffle, "Shuffle videos", colors.primary) { onPlayQueue(files.shuffled(), 0) }
                                 }
