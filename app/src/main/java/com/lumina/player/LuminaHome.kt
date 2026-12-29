@@ -38,7 +38,7 @@ internal fun HomeDock(
     Surface(
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
         shape = RoundedCornerShape(30.dp),
-        color = colors.surfaceContainer.copy(alpha = .96f),
+        color = Color(0xFF1C1C24),
         border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .55f)),
         shadowElevation = 8.dp,
     ) {
@@ -54,14 +54,14 @@ internal fun HomeDock(
                         .selectable(active, role = Role.Tab, onClick = action)
                         .semantics { contentDescription = "$label tab" },
                     shape = RoundedCornerShape(24.dp),
-                    color = if (active) colors.primaryContainer else Color.Transparent,
+                    color = if (active) Color.White else Color.Transparent,
                 ) {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        LuminaMark(icon, if (active) colors.onPrimaryContainer else colors.onSurfaceVariant, Modifier.size(21.dp))
+                        LuminaMark(icon, if (active) Color(0xFF111116) else colors.onSurface, Modifier.size(21.dp))
                         if (active) {
                             Spacer(Modifier.width(7.dp))
                             Text(label, color = colors.onPrimaryContainer, style = MaterialTheme.typography.labelLarge,
@@ -88,7 +88,7 @@ internal fun HomeFolderStrip(groups: List<Pair<String,List<Video>>>, onOpen: (St
                 onClick = { onOpen(id) },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
-                color = colors.surfaceContainer,
+                color = Color.Transparent,
             ) {
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = 14.dp, vertical = 10.dp),
@@ -96,10 +96,10 @@ internal fun HomeFolderStrip(groups: List<Pair<String,List<Video>>>, onOpen: (St
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Box(
-                        Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(colors.surfaceVariant),
+                        Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1C1C24)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        LuminaMark(Mark.Folder, colors.primary, Modifier.size(24.dp))
+                        LuminaMark(Mark.Folder, Color(0xFFB8F36B), Modifier.size(25.dp))
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(videos.first().folder, style = MaterialTheme.typography.titleSmall,
@@ -107,7 +107,6 @@ internal fun HomeFolderStrip(groups: List<Pair<String,List<Video>>>, onOpen: (St
                         Text(if (videos.size == 1) "1 video" else "${videos.size} videos",
                             style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     }
-                    LuminaMark(Mark.ChevronRight, colors.onSurfaceVariant, Modifier.size(18.dp))
                 }
             }
         }
