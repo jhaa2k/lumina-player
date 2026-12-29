@@ -1193,7 +1193,7 @@ private fun LibraryFolderCard(video: Video, count: Int, grid: Boolean, compact: 
     }
     val header: @Composable (Modifier) -> Unit = { modifier ->
         Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(video.folder, style = MaterialTheme.typography.titleSmall, color = colors.onSurface,
+            Text(video.folder, style = if (grid) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium, color = colors.onSurface,
                 fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                 maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
             Text(if (grid) listOf(description, location).filter { it.isNotBlank() }.joinToString(" · ")
