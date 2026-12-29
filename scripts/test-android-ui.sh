@@ -95,8 +95,8 @@ PY
 adb shell wm size 880x1956
 adb shell settings put system font_scale 1.3
 start_intent -a android.intent.action.MAIN
-find_label 'Browse folders'
-find_label 'Browse videos'
+# A clean install has no MediaStore entries yet; assert the intentional empty-library state.
+find_label 'No device videos yet'
 adb exec-out screencap -p > dist/screenshots/23-home-narrow.png
 tap_label 'Library settings'
 find_label 'Personalize Lumina'
