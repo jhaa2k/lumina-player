@@ -731,9 +731,9 @@ private fun Library(mode: Int, recent: RecentVideo?, library: ProLibraryStore, b
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (folder != null && !selecting) ActionMark(Mark.Back, "Back to folders", colors.onSurface) { folder = null }
                 Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
-                    Text(if (homePage) "Lumina" else title, style = if (homePage) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge, color = colors.onBackground, maxLines = 1,
+                    Text(if (homePage) "Lumina" else if (folder == null) "Library" else title, style = if (homePage || folder == null) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.titleLarge, color = colors.onBackground, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
-                    Text(if (folder != null) "Device folder" else if (incognito) "Offline · Incognito" else "Your offline library",
+                    if (folder != null || incognito) Text(if (folder != null) "Device folder" else "Offline · Incognito",
                         maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                 }
                 if (selecting) {
@@ -824,6 +824,12 @@ private fun Library(mode: Int, recent: RecentVideo?, library: ProLibraryStore, b
                             LibraryMessage("No matching videos", "Open Folders to manage hidden folders or filters.", "Clear filters") { query = ""; resetFilters() }
                         }
                     } else if (homePage) {
+                        if (recent != null) item(key = "home-featured", span = { GridItemSpan(maxLineSpan) }) {
+                            val resumeVideo = results.firstOrNull { it.uri == recent.uri }
+                            LibraryResumeCard(recent, resumeVideo, thumbnails) {
+                                play(recent.uri, recent.title, recent.position)
+                            }
+                        }
                         item(key = "home-recent", span = { GridItemSpan(maxLineSpan) }) {
                             Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text("Continue watching", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
@@ -1039,12 +1045,12 @@ private fun LibraryNavigation(
                 listOf("Folders" to Mark.Folder, "Videos" to Mark.Play, "Recent" to Mark.Clock).forEachIndexed { index, (label, mark) ->
                     val checked = selected == index
                     Row(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(18.dp))
-                        .background(if (checked) colors.primary else Color.Transparent)
+                        .background(if (checked) Color.White else Color(0xFF1C1C24))
                         .selectable(checked, role = androidx.compose.ui.semantics.Role.Tab, onClick = { onTab(index) })
                         .semantics { contentDescription = if (index == 0) "Browse folders" else "Browse videos" }
                         .padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-                        val ink = if (checked) colors.onPrimary else colors.onSurfaceVariant
+                        val ink = if (checked) Color(0xFF111116) else colors.onSurface
                         LuminaMark(mark, ink, Modifier.size(22.dp))
                         Text(label, color = ink, style = MaterialTheme.typography.labelLarge, maxLines = 2)
                     }
