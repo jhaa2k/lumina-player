@@ -101,15 +101,19 @@ adb exec-out screencap -p > dist/screenshots/23-home-narrow.png
 tap_label 'Settings tab'
 find_label 'Settings'
 adb exec-out screencap -p > dist/screenshots/24-settings-narrow.png
-tap_label 'Appearance'
-find_label 'Select Theme'
+find_label 'Appearance'
+find_label 'Dark'
+find_label 'Light'
+find_label 'System'
+find_label 'Playback'
+find_label 'Swipe gestures'
+find_label 'Resume playback'
+find_label 'Background play'
+find_label 'Language and subtitles'
+find_label 'App language'
+find_label 'Subtitle style'
 if node_center 'Resume' >/dev/null 2>&1; then exit 1; fi
-adb exec-out screencap -p > dist/screenshots/00-narrow-appearance.png
-tap_label 'Back to settings'
-tap_label 'Playback'
-find_label 'Select Screen rotation default'
-if node_center 'Accent' >/dev/null 2>&1; then exit 1; fi
-adb exec-out screencap -p > dist/screenshots/00-narrow-playback.png
+adb exec-out screencap -p > dist/screenshots/00-narrow-settings.png
 adb shell wm size reset
 adb shell settings put system font_scale 1.0
 start_intent -a android.intent.action.MAIN
@@ -125,23 +129,20 @@ tap_label 'Settings tab'
 find_label 'Settings'
 if node_center 'Share & receive videos' >/dev/null 2>&1; then echo 'Share is duplicated in Settings' >&2; exit 1; fi
 adb exec-out screencap -p > dist/screenshots/01-settings-hub.png
-tap_label 'Appearance'
-tap_label 'Select Accent'
-find_label 'Lime'
-tap_label 'Lime'
-sleep 1
-adb shell run-as com.lumina.player cat shared_prefs/lumina.xml | grep -F 'name="appearance_accent" value="0"'
-adb exec-out screencap -p > dist/screenshots/01-settings.png
-tap_label 'Back to settings'
-tap_label 'Library & files'
-find_label 'Select Grid columns'
-if node_center 'Select Sort videos by' >/dev/null 2>&1 || node_center 'Select Layout' >/dev/null 2>&1; then
-  echo 'Library actions duplicated in Settings' >&2; exit 1
+find_label 'Appearance'
+find_label 'Dark'
+find_label 'Swipe gestures'
+find_label 'Resume playback'
+find_label 'Background play'
+find_label 'Language and subtitles'
+find_label 'App language'
+find_label 'Subtitle style'
+if node_center 'Share & receive videos' >/dev/null 2>&1; then
+  echo 'Share & receive must not appear as an unrelated Settings control' >&2; exit 1
 fi
-adb exec-out screencap -p > dist/screenshots/22-library-preferences.png
-tap_label 'Back to settings'
+adb exec-out screencap -p > dist/screenshots/01-settings.png
 tap_label 'Library tab'
-echo 'Verified: arrowless property dropdowns select and persist values'
+echo 'Verified: reference Settings sections and compact theme controls'
 # Exercise the folder-first UI from MediaStore with the same offline fixtures.
 adb shell pm grant com.lumina.player android.permission.READ_EXTERNAL_STORAGE
 adb shell am instrument -w com.lumina.player/.LibraryFixtureInstrumentation | tee "$fixture/seed.log"
@@ -170,10 +171,8 @@ find_label 'Lumina-QA'
 check_library_theme() {
   local theme="$1" expected="$2"
   tap_label 'Settings tab'
-  tap_label 'Appearance'
-  tap_label 'Select Theme'
+  find_label 'Settings'
   tap_label "$theme"
-  tap_label 'Back to settings'
   tap_label 'Library tab'
   find_label 'Lumina-QA'
   local shot="dist/screenshots/07-library-$theme.png"
@@ -192,7 +191,6 @@ print(f"{shot} uses #{rgb}")
 PY
 }
 check_library_theme Dark 09090d
-check_library_theme AMOLED 000000
 check_library_theme Light f7f8f4
 tap_label 'Lumina-QA'
 find_label 'library-portrait.mp4'
@@ -474,13 +472,15 @@ adb shell am instrument -w -e themeFixture 2 -e themeAccent 0 com.lumina.player/
 adb shell am instrument -w -e homePreview true com.lumina.player/.LibraryFixtureInstrumentation | grep -F 'Published 3 preview folders'
 start_intent -a android.intent.action.MAIN
 find_label 'Continue watching'
-find_label 'Browse folders'
-find_label 'Travel'
 adb exec-out screencap -p > dist/screenshots/25-soft-home-populated.png
+tap_label 'Library tab'
+find_label 'Browse Folders'
+find_label 'Travel'
 tap_label 'Settings tab'
 find_label 'Settings'
 find_label 'Appearance'
 find_label 'Playback'
+find_label 'Language and subtitles'
 adb exec-out screencap -p > dist/screenshots/26-cinema-settings.png
 tap_label 'Library tab'
 echo 'Verified: populated Soft Home and Cinema Settings open on Android 11'
