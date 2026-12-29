@@ -16,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -189,10 +190,11 @@ private fun LuminaSettingsHub(
         listOf("Dark", "Light", "System").forEachIndexed { index, label ->
             val value = listOf(2, 1, 0)[index]
             val active = mode == value || (index == 0 && mode == 3)
-            Surface(onClick = { setMode(value) }, shape = RoundedCornerShape(28.dp),
-                color = if (active) Color.White else Color(0xFF1C1C24),
-                contentColor = if (active) Color(0xFF111116) else colors.onSurface) {
-                Text(label, modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+            Box(Modifier.clip(RoundedCornerShape(28.dp))
+                .background(if (active) Color.White else Color(0xFF1C1C24))
+                .clickable { setMode(value) }) {
+                Text(label, color = if (active) Color(0xFF111116) else colors.onSurface,
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
                     style = MaterialTheme.typography.titleSmall)
             }
         }
