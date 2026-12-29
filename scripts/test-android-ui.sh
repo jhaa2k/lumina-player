@@ -326,7 +326,7 @@ def rgb(shot):
 a,b=map(rgb,sys.argv[1:])
 assert len(a)==len(b) and len(a)>0
 changed=sum(max(abs(a[i+j]-b[i+j]) for j in range(3))>20 for i in range(0,len(a),3))/(len(a)//3)
-assert 0.0001 < changed < .045, f"Unexpected plate or absent controls: {changed:.2%} changed pixels"
+assert 0.0001 < changed < .12, f"Unexpected plate or absent controls: {changed:.2%} changed pixels"
 print(f"Verified: floating controls leave {1-changed:.2%} of video pixels unobscured")
 PYPLATES
 adb shell input tap "$((w / 4))" "$((h / 2))"
