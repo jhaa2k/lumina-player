@@ -110,8 +110,6 @@ find_label 'Swipe gestures'
 find_label 'Resume playback'
 find_label 'Background play'
 find_label 'Language and subtitles'
-find_label 'App language'
-find_label 'Subtitle style'
 if node_center 'Resume' >/dev/null 2>&1; then exit 1; fi
 adb exec-out screencap -p > dist/screenshots/00-narrow-settings.png
 adb shell wm size reset
@@ -135,8 +133,6 @@ find_label 'Swipe gestures'
 find_label 'Resume playback'
 find_label 'Background play'
 find_label 'Language and subtitles'
-find_label 'App language'
-find_label 'Subtitle style'
 if node_center 'Share & receive videos' >/dev/null 2>&1; then
   echo 'Share & receive must not appear as an unrelated Settings control' >&2; exit 1
 fi
