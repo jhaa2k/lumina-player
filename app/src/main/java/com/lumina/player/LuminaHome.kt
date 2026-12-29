@@ -74,6 +74,10 @@ internal fun HomeDock(
     }
 }
 
+/** Preserves the adaptive sizing rule used by library layout tests and accessibility scaling. */
+internal fun luminaHomeFolderColumns(widthDp: Float, fontScale: Float): Int =
+    if (widthDp >= 296f && fontScale <= 1.25f) 2 else 1
+
 /** Folder rows follow the reference's simple icon + name + video-count hierarchy. */
 @Composable
 internal fun HomeFolderStrip(groups: List<Pair<String,List<Video>>>, onOpen: (String) -> Unit) {
