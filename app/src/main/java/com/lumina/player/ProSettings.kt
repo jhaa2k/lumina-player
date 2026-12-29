@@ -91,7 +91,7 @@ internal val proBackupGroups = listOf(
         flag("library_show_folder", "Show folder names", true),
         flag("library_thumbnails", "Show thumbnails", true),
         flag("library_show_hidden", "Show hidden folders", false),
-        flag("pro_background_allowed", "Allow background audio", true),
+        flag("pro_background_allowed", "Allow background audio", false),
         choice("subtitle_preferred_language", "Preferred subtitle language", "Auto", "en", "hi", "or", "es", "fr", "ja", "ko", "zh", "ar"),
         flag("library_grid", "Thumbnail grid", false),
         number("library_grid_columns", "Grid columns", 2, 2..4),
