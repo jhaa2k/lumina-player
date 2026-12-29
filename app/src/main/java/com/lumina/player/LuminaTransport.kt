@@ -224,7 +224,9 @@ internal fun LuminaTransport(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(luminaTransportTime(preview), color = foreground, style = MaterialTheme.typography.labelMedium.luminaVideoShadow(foreground))
+                Text(luminaTransportTime(preview), color = foreground,
+                    modifier = Modifier.background(pill.copy(alpha = .92f), RoundedCornerShape(24.dp)).padding(horizontal = 12.dp, vertical = 5.dp),
+                    style = MaterialTheme.typography.labelMedium.luminaVideoShadow(foreground))
                 Text(if (duration <= 0) "--:--" else if (remaining) "−" + luminaTransportTime((duration - preview).coerceAtLeast(0)) else luminaTransportTime(duration), color = foreground,
                     modifier = Modifier.clickable(enabled = duration > 0, role = Role.Button,
                         onClickLabel = if (remaining) "Show total duration" else "Show remaining time") {
