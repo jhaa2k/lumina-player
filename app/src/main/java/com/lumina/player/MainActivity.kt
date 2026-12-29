@@ -1084,20 +1084,23 @@ private fun LibraryNavigation(
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        if (showTabs) Surface(shape = RoundedCornerShape(22.dp), color = colors.surfaceContainer) {
-            Row(Modifier.fillMaxWidth().padding(4.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOf("Folders" to Mark.Folder, "Videos" to Mark.Play, "Recent" to Mark.Clock).forEachIndexed { index, (label, mark) ->
-                    val checked = selected == index
-                    Row(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(18.dp))
+        if (showTabs) Row(
+            Modifier.fillMaxWidth().selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            listOf("Folders", "Videos", "Recent").forEachIndexed { index, label ->
+                val checked = selected == index
+                Row(
+                    Modifier.clip(RoundedCornerShape(28.dp))
                         .background(if (checked) Color.White else Color(0xFF1C1C24))
                         .selectable(checked, role = androidx.compose.ui.semantics.Role.Tab, onClick = { onTab(index) })
-                        .semantics { contentDescription = if (index == 0) "Browse folders" else "Browse videos" }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-                        val ink = if (checked) Color(0xFF111116) else colors.onSurface
-                        LuminaMark(mark, ink, Modifier.size(22.dp))
-                        Text(label, color = ink, style = MaterialTheme.typography.labelLarge, maxLines = 2)
-                    }
+                        .semantics { contentDescription = "Browse $label" }
+                        .padding(horizontal = 16.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(label, color = if (checked) Color(0xFF111116) else colors.onSurface,
+                        style = MaterialTheme.typography.titleSmall, maxLines = 1)
                 }
             }
         }
