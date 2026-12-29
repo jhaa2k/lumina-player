@@ -99,7 +99,7 @@ start_intent -a android.intent.action.MAIN
 find_label 'No device videos yet'
 adb exec-out screencap -p > dist/screenshots/23-home-narrow.png
 tap_label 'Settings tab'
-find_label 'Personalize Lumina'
+find_label 'Settings'
 adb exec-out screencap -p > dist/screenshots/24-settings-narrow.png
 tap_label 'Appearance'
 find_label 'Select Theme'
@@ -113,29 +113,24 @@ adb exec-out screencap -p > dist/screenshots/00-narrow-playback.png
 adb shell wm size reset
 adb shell settings put system font_scale 1.0
 start_intent -a android.intent.action.MAIN
+tap_label 'Library tab'
+tap_label 'Browse Videos'
 find_label 'Open file'
-tap_label 'Share'
-find_label 'Share videos'
-if node_center 'Open video from storage' >/dev/null 2>&1 || node_center 'Share from gallery to Lumina' >/dev/null 2>&1; then
-  echo 'Duplicate open/share action remains in sharing sheet' >&2; exit 1
-fi
-adb exec-out screencap -p > dist/screenshots/21-share-single.png
-tap_label 'Close Share & receive'
-tap_label 'Browse folders'
 tap_label 'Library actions'
 find_label 'Browse storage folders'
 tap_label 'Close Library actions'
 if grep -Eq 'Open URL|Connect to WebDAV' "$fixture/window.xml"; then exit 1; fi
+adb exec-out screencap -p > dist/screenshots/21-library-actions.png
 tap_label 'Settings tab'
-find_label 'Personalize Lumina'
+find_label 'Settings'
 if node_center 'Share & receive videos' >/dev/null 2>&1; then echo 'Share is duplicated in Settings' >&2; exit 1; fi
 adb exec-out screencap -p > dist/screenshots/01-settings-hub.png
 tap_label 'Appearance'
 tap_label 'Select Accent'
-find_label 'Violet'
-tap_label 'Violet'
+find_label 'Lime'
+tap_label 'Lime'
 sleep 1
-adb shell run-as com.lumina.player cat shared_prefs/lumina.xml | grep -F 'name="appearance_accent" value="1"'
+adb shell run-as com.lumina.player cat shared_prefs/lumina.xml | grep -F 'name="appearance_accent" value="0"'
 adb exec-out screencap -p > dist/screenshots/01-settings.png
 tap_label 'Back to settings'
 tap_label 'Library & files'
@@ -145,28 +140,31 @@ if node_center 'Select Sort videos by' >/dev/null 2>&1 || node_center 'Select La
 fi
 adb exec-out screencap -p > dist/screenshots/22-library-preferences.png
 tap_label 'Back to settings'
-tap_label 'Back from settings'
+tap_label 'Library tab'
 echo 'Verified: arrowless property dropdowns select and persist values'
 # Exercise the folder-first UI from MediaStore with the same offline fixtures.
 adb shell pm grant com.lumina.player android.permission.READ_EXTERNAL_STORAGE
 adb shell am instrument -w com.lumina.player/.LibraryFixtureInstrumentation | tee "$fixture/seed.log"
 grep -F 'Published 2 fixture videos' "$fixture/seed.log"
 start_intent -a android.intent.action.MAIN
-find_label 'Recently added'
-find_label 'Browse videos'
+find_label 'Continue watching'
+adb exec-out screencap -p > dist/screenshots/00-reference-home.png
+tap_label 'Library tab'
+find_label 'Browse Folders'
+tap_label 'Browse Videos'
+find_label 'library-portrait.mp4'
 find_label 'Sort'
 find_label 'Filters'
-adb exec-out screencap -p > dist/screenshots/00-reference-home.png
+adb exec-out screencap -p > dist/screenshots/00-reference-library.png
 tap_label 'Sort'
-find_label 'Select Sort folders by'
 find_label 'Select Sort videos by'
+find_label 'Direction'
 tap_label 'Close Sort library'
-tap_label 'Browse videos'
-find_label 'library-portrait.mp4'
-tap_label 'Home'
-find_label 'Recently added'
-echo 'Verified: Home segmented navigation, sort and filter routes available'
-tap_label 'Browse folders'
+tap_label 'Home tab'
+find_label 'Continue watching'
+echo 'Verified: reference Home, Library navigation, sort and filter routes available'
+tap_label 'Library tab'
+tap_label 'Browse Folders'
 find_label 'Switch to grid'
 find_label 'Lumina-QA'
 check_library_theme() {
@@ -176,7 +174,7 @@ check_library_theme() {
   tap_label 'Select Theme'
   tap_label "$theme"
   tap_label 'Back to settings'
-  tap_label 'Back from settings'
+  tap_label 'Library tab'
   find_label 'Lumina-QA'
   local shot="dist/screenshots/07-library-$theme.png"
   adb exec-out screencap -p > "$shot"
@@ -211,6 +209,8 @@ find_label 'Rename video'
 tap_label 'Cancel'
 echo 'Verified: multi-selection and rename dialog available for local videos'
 adb exec-out screencap -p > dist/screenshots/06-folder-library.png
+tap_label 'Back to folders'
+tap_label 'Browse Videos'
 tap_label 'Sort'
 tap_label 'Select Sort videos by'
 tap_label 'Name'
@@ -478,9 +478,9 @@ find_label 'Browse folders'
 find_label 'Travel'
 adb exec-out screencap -p > dist/screenshots/25-soft-home-populated.png
 tap_label 'Settings tab'
-find_label 'Personalize Lumina'
+find_label 'Settings'
 find_label 'Appearance'
 find_label 'Playback'
 adb exec-out screencap -p > dist/screenshots/26-cinema-settings.png
-tap_label 'Back from settings'
+tap_label 'Library tab'
 echo 'Verified: populated Soft Home and Cinema Settings open on Android 11'
