@@ -1915,6 +1915,21 @@ private fun PlayerScreen(
                 onToggleTime = { remainingTime = !remainingTime; controls = controls.copy(remaining = remainingTime); preferences.saveLuminaControls(controls) },
                 lineDp = controls.timeline, thumbDp = controls.thumb,
                 mediaUri = uri, seekPreviewEnabled = preferences.getBoolean("player_seek_previews", true),
+                qualityLabel = if (videoSize.height > 0) "${videoSize.height}p" else "Auto",
+                onQuickAction = { action ->
+                    when (action) {
+                        "Zoom" -> {
+                            fit = if (fit == "Fit") "Crop" else "Fit"
+                            videoZoom = 1f; zoomX = .5f; zoomY = .5f
+                            preferences.edit().putString("player_fit", fit).apply()
+                            feedback(if (fit == "Crop") "Crop to fill" else "Fit to screen")
+                        }
+                        "Speed" -> showProPlayback = true
+                        "Subs" -> showProSubtitle = true
+                        "Audio" -> showAudioTracks = true
+                        else -> showVideoInfo = true
+                    }
+                },
             )
         }
         val overlay = hud
