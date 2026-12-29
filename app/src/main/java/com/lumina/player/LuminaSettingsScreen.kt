@@ -119,7 +119,7 @@ internal fun LuminaSettingsScreen(
                             }
                             Text("Above 100% changes only this video. Use low volume with headphones; device audio limits still apply.",
                                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                            LuminaToggle("Allow background audio", prefs.getBoolean("pro_background_allowed", true)) { flag("pro_background_allowed", it) }
+                            LuminaToggle("Allow background audio", prefs.getBoolean("pro_background_allowed", false)) { flag("pro_background_allowed", it) }
                         }
                         LuminaPage.Library -> LuminaSection {
                             LuminaChoices("Grid columns", listOf("2", "3", "4"),
@@ -207,7 +207,7 @@ private fun LuminaSettingsHub(
     ReferenceSettingSwitch("Resume playback", "Start where you left off", prefs.getString("pro_resume_mode", "Last") != "Start") {
         prefs.edit().putString("pro_resume_mode", if (it) "Last" else "Start").apply(); onChanged()
     }
-    ReferenceSettingSwitch("Background play", "Keep audio running", prefs.getBoolean("pro_background_allowed", true)) {
+    ReferenceSettingSwitch("Background play", "Keep audio running", prefs.getBoolean("pro_background_allowed", false)) {
         prefs.edit().putBoolean("pro_background_allowed", it).apply(); onChanged()
     }
     Text("Language and subtitles", style = MaterialTheme.typography.titleLarge, color = colors.onSurface,
