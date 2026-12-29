@@ -1950,20 +1950,21 @@ private fun PlayerScreen(
             Box(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().safeDrawingPadding().padding(horizontal = 8.dp, vertical = 4.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    LuminaVideoActionMark(Mark.Back, "Back to library", chrome.ink, onBack)
-                    if (controls.title) Text(title, modifier = Modifier.weight(1f).padding(horizontal = 3.dp), color = chrome.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium.luminaVideoShadow(chrome.ink)) else Spacer(Modifier.weight(1f))
-                    if (!narrowToolbar && config.screenWidthDp >= 480) quickTools.forEach { label ->
-                        LuminaVideoActionMark(quickIcon(label), luminaQuickLabel(label), chrome.accent) { openQuick(label) }
+                    Column(Modifier.weight(1f).padding(start = 10.dp, end = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        if (controls.title) Text(title, color = chrome.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleLarge.luminaVideoShadow(chrome.ink))
+                        Text(
+                            (if (uri.scheme == "content" || uri.scheme == "file") "Local file" else "Stream") +
+                                " · " + if (videoSize.height > 0) "${videoSize.height}p" else "Auto",
+                            color = chrome.ink.copy(alpha = .78f), maxLines = 1,
+                            style = MaterialTheme.typography.bodyMedium.luminaVideoShadow(chrome.ink),
+                        )
                     }
-                    if (!narrowToolbar) LuminaVideoActionMark(Mark.Rotate, "Rotate video or screen", chrome.ink) { showRotate = true }
+                    if (!incognito && uri.scheme == "content") LuminaVideoActionMark(Mark.Share, "Share video", chrome.ink) {
+                        if (!luminaShareVideos(ctx, listOf(uri))) feedback("This video couldn’t be shared")
+                    }
                     LuminaTouchLock(false, chrome) { setTouchLock(true) }
-                    if (!narrowToolbar) LuminaVideoActionMark(if (immersive) Mark.Collapse else Mark.Expand, if (immersive) "Exit fullscreen" else "Fullscreen", chrome.ink) { immersive = !immersive }
-                    LuminaVideoActionMark(Mark.Settings, "Playback options", chrome.ink) { showOverlay(); showPlayerMenu = true }
-                }
-                if ((config.screenWidthDp < 480 || narrowToolbar) && quickTools.isNotEmpty()) {
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                        quickTools.forEach { label -> LuminaVideoActionMark(quickIcon(label), luminaQuickLabel(label), chrome.accent) { openQuick(label) } }
-                    }
+                    LuminaVideoActionMark(Mark.Back, "Back to library", chrome.ink, onBack)
                 }
                 }
             }
