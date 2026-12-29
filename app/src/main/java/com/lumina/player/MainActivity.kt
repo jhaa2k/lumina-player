@@ -465,6 +465,8 @@ private fun Library(mode: Int, recent: RecentVideo?, library: ProLibraryStore, b
     }
     var sheet by rememberSaveable { mutableStateOf<String?>(null) }
     var showTheme by rememberSaveable { mutableStateOf(false) }
+    var showLinkDialog by rememberSaveable { mutableStateOf(false) }
+    var streamLink by rememberSaveable { mutableStateOf("") }
     var showScopedFolders by rememberSaveable { mutableStateOf(false) }
     var showSavedVideos by rememberSaveable { mutableStateOf(false) }
     var hasSavedVideos by remember { mutableStateOf(false) }
@@ -850,6 +852,23 @@ private fun Library(mode: Int, recent: RecentVideo?, library: ProLibraryStore, b
                                 }
                             }
                         }
+                        item(key = "home-play-link", span = { GridItemSpan(maxLineSpan) }) {
+                            Surface(onClick = { showLinkDialog = true }, modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(18.dp), color = Color.Transparent) {
+                                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                    Box(Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1C1C24)),
+                                        contentAlignment = Alignment.Center) {
+                                        LuminaMark(Mark.Link, Color(0xFFB8F36B), Modifier.size(25.dp))
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text("Play from link", style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+                                        Text("Paste a video URL to stream", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        }
                     } else {
                         if (!folderPage) item(key = "list-heading", span = { GridItemSpan(maxLineSpan) }) {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -894,6 +913,34 @@ private fun Library(mode: Int, recent: RecentVideo?, library: ProLibraryStore, b
         }
         SnackbarHost(feedback, Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = 82.dp))
     }
+
+    if (showLinkDialog) AlertDialog(
+        onDismissRequest = { showLinkDialog = false },
+        title = { Text("Play from link") },
+        text = {
+            OutlinedTextField(
+                value = streamLink,
+                onValueChange = { streamLink = it.take(2048) },
+                singleLine = true,
+                label = { Text("Video URL") },
+                placeholder = { Text("https://example.com/video.mp4") },
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val link = streamLink.trim()
+                val parsed = runCatching { Uri.parse(link) }.getOrNull()
+                if (parsed == null || parsed.scheme !in setOf("https", "http") || parsed.host.isNullOrBlank()) {
+                    scope.launch { feedback.showSnackbar("Enter a valid HTTP or HTTPS video URL") }
+                } else {
+                    showLinkDialog = false
+                    val name = parsed.lastPathSegment?.substringBefore("?")?.takeIf { it.isNotBlank() } ?: parsed.host.orEmpty()
+                    play(parsed, name, 0L)
+                }
+            }) { Text("Play") }
+        },
+        dismissButton = { TextButton(onClick = { showLinkDialog = false }) { Text("Cancel") } },
+    )
 
     if (sheet != null) LibrarySheet(when (sheet) { "sort" -> "Sort library"; "filter" -> "Library filters"; "share" -> "Share & receive"; else -> "Library actions" },
         onDismiss = { sheet = null }) {
