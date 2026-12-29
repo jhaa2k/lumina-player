@@ -1184,16 +1184,21 @@ private fun LibraryFolderCard(video: Video, count: Int, grid: Boolean, compact: 
     }
     val description = listOfNotNull(if (count == 1) "1 video" else "$count videos", if (pinned) "Pinned" else null, if (hidden) "Hidden" else null).joinToString(" · ")
     val icon: @Composable () -> Unit = {
-        Box(Modifier.size(if (compact) 36.dp else 46.dp).clip(RoundedCornerShape(12.dp)).background(colors.primary.copy(alpha = .12f)),
-            contentAlignment = Alignment.Center) { LuminaMark(Mark.Folder, colors.primary) }
+        Box(Modifier.size(if (grid) if (compact) 36.dp else 46.dp else 56.dp)
+            .clip(RoundedCornerShape(if (grid) 12.dp else 16.dp))
+            .background(if (grid) colors.primary.copy(alpha = .12f) else Color(0xFF1C1C24)),
+            contentAlignment = Alignment.Center) {
+            LuminaMark(Mark.Folder, Color(0xFFB8F36B), Modifier.size(if (grid) 24.dp else 27.dp))
+        }
     }
     val header: @Composable (Modifier) -> Unit = { modifier ->
         Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(video.folder, style = MaterialTheme.typography.titleSmall, color = colors.onSurface,
                 fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                 maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
-            Text(listOf(description, location).filter { it.isNotBlank() }.joinToString(" · "),
-                color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall,
+            Text(if (grid) listOf(description, location).filter { it.isNotBlank() }.joinToString(" · ")
+                else if (count == 1) "1 video" else "$count videos",
+                color = colors.onSurfaceVariant, style = if (grid) MaterialTheme.typography.labelSmall else MaterialTheme.typography.bodyLarge,
                 maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -1222,14 +1227,13 @@ private fun LibraryFolderCard(video: Video, count: Int, grid: Boolean, compact: 
         }
     } else {
         Column {
-            Surface(onClick = onOpen, modifier = Modifier.fillMaxWidth(), color = colors.background, contentColor = colors.onBackground) {
-                Row(Modifier.fillMaxWidth().heightIn(min = if (compact) 56.dp else 64.dp)
-                    .padding(start = 2.dp, top = 4.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    icon(); header(Modifier.weight(1f)); overflow()
+            Surface(onClick = onOpen, modifier = Modifier.fillMaxWidth(), color = Color.Transparent, contentColor = colors.onBackground) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 82.dp)
+                    .padding(start = 0.dp, top = 5.dp, bottom = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    icon(); header(Modifier.weight(1f))
                 }
             }
-            HorizontalDivider(Modifier.padding(start = if (compact) 50.dp else 60.dp), color = colors.outlineVariant)
         }
     }
 }
