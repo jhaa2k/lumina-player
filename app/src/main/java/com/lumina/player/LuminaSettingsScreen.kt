@@ -190,13 +190,13 @@ private fun LuminaSettingsHub(
     }
     Text("Playback", style = MaterialTheme.typography.titleMedium, color = colors.onSurface,
         modifier = Modifier.padding(top = 8.dp))
-    LuminaToggle("Swipe gestures", prefs.getBoolean("gesture_master", true)) {
-        prefs.edit().putBoolean("gesture_master", it).apply(); onChanged()
+    LuminaToggle("Swipe gestures", prefs.getBoolean("player_gestures", true)) {
+        prefs.edit().putBoolean("player_gestures", it).apply(); onChanged()
     }
     LuminaToggle("Resume playback", prefs.getString("pro_resume_mode", "Last") != "Start") {
         prefs.edit().putString("pro_resume_mode", if (it) "Last" else "Start").apply(); onChanged()
     }
-    LuminaToggle("Background play", prefs.getBoolean("pro_background_allowed", false)) {
+    LuminaToggle("Background play", prefs.getBoolean("pro_background_allowed", true)) {
         prefs.edit().putBoolean("pro_background_allowed", it).apply(); onChanged()
     }
     Text("Language and subtitles", style = MaterialTheme.typography.titleMedium, color = colors.onSurface,
