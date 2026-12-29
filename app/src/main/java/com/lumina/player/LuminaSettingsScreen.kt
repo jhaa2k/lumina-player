@@ -199,8 +199,8 @@ private fun LuminaSettingsHub(
     }
     Text("Playback", style = MaterialTheme.typography.titleLarge, color = colors.onSurface,
         modifier = Modifier.padding(top = 24.dp, bottom = 10.dp))
-    ReferenceSettingSwitch("Swipe gestures", "Volume and brightness", prefs.getBoolean("gesture_master", true)) {
-        prefs.edit().putBoolean("gesture_master", it).apply(); onChanged()
+    ReferenceSettingSwitch("Swipe gestures", "Volume and brightness", prefs.getBoolean("player_gestures", true)) {
+        prefs.edit().putBoolean("player_gestures", it).apply(); onChanged()
     }
     ReferenceSettingSwitch("Resume playback", "Start where you left off", prefs.getString("pro_resume_mode", "Last") != "Start") {
         prefs.edit().putString("pro_resume_mode", if (it) "Last" else "Start").apply(); onChanged()
