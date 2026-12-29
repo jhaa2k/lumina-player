@@ -11,6 +11,8 @@ for shape in landscape portrait; do
     -c:v libx264 -pix_fmt yuv420p -movflags +faststart "$fixture/$shape.mp4"
 done
 adb install -r "${DEBUG_TEST_APK:-dist/lumina-player-debug.apk}"
+# Start UI assertions with the library permission granted on a clean Android 11 emulator.
+adb shell pm grant com.lumina.player android.permission.READ_EXTERNAL_STORAGE
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb shell settings put system accelerometer_rotation 0
