@@ -741,17 +741,14 @@ private fun Library(mode: Int, recent: RecentVideo?, library: ProLibraryStore, b
                 if (selecting) {
                     Text("${selectedFiles.size} selected", style = MaterialTheme.typography.labelMedium, color = colors.primary)
                     ActionMark(Mark.Close, "Exit selection", colors.onSurface, ::clearSelection)
-                } else ActionMark(if (searching) Mark.Close else Mark.Search, if (searching) "Close search" else "Search library", colors.onSurface) {
+                } else if (!homePage) ActionMark(if (searching) Mark.Close else Mark.Search, if (searching) "Close search" else "Search library", colors.onSurface) {
                     searching = !searching
                     if (!searching) query = ""
                 }
                 if (!selecting && !homePage) ActionMark(if (grid) Mark.List else Mark.Grid, if (grid) "Switch to list" else "Switch to grid", colors.onSurface) {
                     grid = !grid; toggle("library_grid", grid)
                 }
-                if (!selecting) {
-                    ActionMark(Mark.File, "Open file", colors.primary, openFile)
-                    if (homePage) ActionMark(Mark.MoreVertical, "Library actions", colors.onSurfaceVariant) { sheet = "actions" }
-                }
+                if (!selecting && !homePage) ActionMark(Mark.File, "Open file", colors.primary, openFile)
             }
             if (searching) TextField(value = query, onValueChange = { query = it.take(120) }, singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -791,7 +788,7 @@ private fun Library(mode: Int, recent: RecentVideo?, library: ProLibraryStore, b
                     }
                 }
             } else LibraryNavigation(
-                showTabs = folder == null && !searching, selected = if (homePage) 0 else tab, onTab = ::pickTab,
+                showTabs = folder == null && !searching && !homePage, selected = if (homePage) 0 else tab, onTab = ::pickTab,
                 showFilters = granted && videos.isNotEmpty() && tab != 0, activeFilters = activeFilters, hidden = showHidden,
                 onSort = { sheet = "sort" }, onFilters = { sheet = "filter" },
                 onActions = if (homePage || (tab == 0 && folder == null)) null else ({ sheet = "actions" }),
