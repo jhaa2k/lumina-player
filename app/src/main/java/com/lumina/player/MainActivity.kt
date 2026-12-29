@@ -725,6 +725,7 @@ private fun Library(mode: Int, recent: RecentVideo?, library: ProLibraryStore, b
             }
         },
         onBack = { showTheme = false },
+        onLibrary = { showTheme = false; clearSelection(); dashboard = false; searching = false; query = ""; folder = null; tab = 0 },
     ) else Box(Modifier.fillMaxSize().background(colors.background).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 980.dp).fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
