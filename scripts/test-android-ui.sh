@@ -98,7 +98,7 @@ start_intent -a android.intent.action.MAIN
 # A clean install has no MediaStore entries yet; assert the intentional empty-library state.
 find_label 'No device videos yet'
 adb exec-out screencap -p > dist/screenshots/23-home-narrow.png
-tap_label 'Library settings'
+tap_label 'Settings tab'
 find_label 'Personalize Lumina'
 adb exec-out screencap -p > dist/screenshots/24-settings-narrow.png
 tap_label 'Appearance'
@@ -126,7 +126,7 @@ tap_label 'Library actions'
 find_label 'Browse storage folders'
 tap_label 'Close Library actions'
 if grep -Eq 'Open URL|Connect to WebDAV' "$fixture/window.xml"; then exit 1; fi
-tap_label 'Library settings'
+tap_label 'Settings tab'
 find_label 'Personalize Lumina'
 if node_center 'Share & receive videos' >/dev/null 2>&1; then echo 'Share is duplicated in Settings' >&2; exit 1; fi
 adb exec-out screencap -p > dist/screenshots/01-settings-hub.png
@@ -171,7 +171,7 @@ find_label 'Switch to grid'
 find_label 'Lumina-QA'
 check_library_theme() {
   local theme="$1" expected="$2"
-  tap_label 'Library settings'
+  tap_label 'Settings tab'
   tap_label 'Appearance'
   tap_label 'Select Theme'
   tap_label "$theme"
@@ -477,7 +477,7 @@ find_label 'Continue watching'
 find_label 'Browse folders'
 find_label 'Travel'
 adb exec-out screencap -p > dist/screenshots/25-soft-home-populated.png
-tap_label 'Library settings'
+tap_label 'Settings tab'
 find_label 'Personalize Lumina'
 find_label 'Appearance'
 find_label 'Playback'
