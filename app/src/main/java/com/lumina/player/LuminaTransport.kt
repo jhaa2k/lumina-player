@@ -10,6 +10,8 @@ import android.net.Uri
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -20,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,6 +71,7 @@ internal fun LuminaTransport(
     tint: Color = Color(0xFF171B1D), chrome: LuminaOverlayPalette? = null, radius: Int = 32,
     remaining: Boolean = false, onToggleTime: () -> Unit = {}, lineDp: Int = 2, thumbDp: Int = 4,
     mediaUri: Uri? = null, seekPreviewEnabled: Boolean = true,
+    qualityLabel: String = "Auto", onQuickAction: (String) -> Unit = {},
 ) {
     var playing by remember(player) { mutableStateOf(false) }
     var position by remember(player) { mutableLongStateOf(player.currentPosition.coerceAtLeast(0L)) }
@@ -253,6 +257,39 @@ internal fun LuminaTransport(
                 onAccessibilitySet = { value -> seek((duration * value.toDouble()).roundToLong()) },
                 onKeyboardStep = { direction -> seek(player.currentPosition + direction * interval) },
             )
+            }
+            Surface(
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp, bottom = 2.dp),
+                shape = RoundedCornerShape(32.dp),
+                color = Color(0xFF17171D).copy(alpha = .94f),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .12f)),
+            ) {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    listOf("Zoom", "Speed", "Subs", "Audio", qualityLabel).forEach { label ->
+                        Row(
+                            Modifier.clickable { onQuickAction(label); reportActivity() }.padding(horizontal = 3.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val mark = when (label) {
+                                "Zoom" -> Mark.Expand
+                                "Speed" -> Mark.Clock
+                                "Subs" -> Mark.Captions
+                                "Audio" -> Mark.Sound
+                                else -> Mark.Info
+                            }
+                            LuminaMark(mark, Color.White, Modifier.size(19.dp))
+                            Text(
+                                if (label == "Speed") "${player.playbackParameters.speed}x" else label,
+                                color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
