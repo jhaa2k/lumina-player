@@ -158,9 +158,9 @@ internal fun LuminaTransport(
             horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (showSkip) LuminaTransportButton(
-                Mark.SeekBack, "Back ${interval / 1000} seconds", seekable, 48.dp, foreground,
-            ) { seek(player.currentPosition - interval) }
+            if (showSkip) LuminaSkipControl(Mark.SeekBack, (interval / 1000).toString(), "Back ${interval / 1000} seconds", seekable, foreground) {
+                seek(player.currentPosition - interval)
+            }
             LuminaTransportButton(
                 if (playing) Mark.Pause else Mark.Play,
                 if (playing) "Pause" else "Play",
@@ -176,9 +176,9 @@ internal fun LuminaTransport(
                 }
                 reportActivity()
             }
-            if (showSkip) LuminaTransportButton(
-                Mark.SeekForward, "Forward ${interval / 1000} seconds", seekable, 48.dp, foreground,
-            ) { seek(player.currentPosition + interval) }
+            if (showSkip) LuminaSkipControl(Mark.SeekForward, (interval / 1000).toString(), "Forward ${interval / 1000} seconds", seekable, foreground) {
+                seek(player.currentPosition + interval)
+            }
         }
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
@@ -292,6 +292,20 @@ internal fun LuminaTransport(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun LuminaSkipControl(mark: Mark, seconds: String, label: String, enabled: Boolean, tint: Color, onClick: () -> Unit) {
+    Row(
+        Modifier.clickable(enabled = enabled, onClickLabel = label, onClick = onClick)
+            .heightIn(min = 48.dp).padding(horizontal = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LuminaVideoMark(mark, tint.copy(alpha = if (enabled) 1f else .37f), Modifier.size(29.dp))
+        Text(seconds, color = tint.copy(alpha = if (enabled) 1f else .37f),
+            style = MaterialTheme.typography.titleSmall)
     }
 }
 
