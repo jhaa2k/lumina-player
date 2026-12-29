@@ -191,9 +191,9 @@ assert rgb == expected, f"{shot}: expected {expected}, got {rgb}"
 print(f"{shot} uses #{rgb}")
 PY
 }
-check_library_theme Dark 0b0d18
+check_library_theme Dark 0b0a10
 check_library_theme AMOLED 000000
-check_library_theme Light f3f5fc
+check_library_theme Light f7f5fa
 tap_label 'Lumina-QA'
 find_label 'library-portrait.mp4'
 tap_label 'Select videos'
