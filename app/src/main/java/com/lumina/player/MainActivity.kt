@@ -704,7 +704,7 @@ private fun Library(mode: Int, recent: RecentVideo?, library: ProLibraryStore, b
         lockNow = { appLock.lockNow() },
         onChanged = {
             onAppearance()
-            if (!preferences.getBoolean("pro_background_allowed", true)) backgroundAudio.stop()
+            if (!preferences.getBoolean("pro_background_allowed", false)) backgroundAudio.stop()
             grid = preferences.getBoolean("library_grid", false)
             val newSort = savedSort()
             // Import/Settings already wrote the selected preference; never overwrite its direction.
@@ -2112,7 +2112,7 @@ private fun PlayerScreen(
                     })
                     if (!appLockEnabled && ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE))
                         add(LuminaPanelOption(Mark.PictureInPicture, "Picture-in-picture") { closeMenu(); enterPip() })
-                    if (!appLockEnabled && !incognito && preferences.getBoolean("pro_background_allowed", true)) add(LuminaPanelOption(Mark.Headphones, "Play audio in background") {
+                    if (!appLockEnabled && !incognito && preferences.getBoolean("pro_background_allowed", false)) add(LuminaPanelOption(Mark.Headphones, "Play audio in background") {
                         closeMenu()
                         if (backgroundAudio.startFrom(player, title, privateItem = false)) onBack()
                         else feedback("Background audio is unavailable for this video")
