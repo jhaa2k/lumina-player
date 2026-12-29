@@ -33,7 +33,7 @@ internal fun LuminaSettingsScreen(
     mode: Int, setMode: (Int) -> Unit,
     incognito: Boolean, onIncognito: () -> Unit,
     appLockEnabled: Boolean, toggleLock: () -> Unit, lockNow: () -> Unit,
-    onChanged: () -> Unit, onBack: () -> Unit,
+    onChanged: () -> Unit, onBack: () -> Unit, onLibrary: () -> Unit,
 ) {
     var category by rememberSaveable { mutableStateOf<String?>(null) }
     var sheet by rememberSaveable { mutableStateOf("") }
@@ -60,7 +60,7 @@ internal fun LuminaSettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     @Suppress("UNUSED_VARIABLE") val refreshToken = generation
                     when (current) {
-                        null -> LuminaSettingsHub(mode, prefs.getInt("appearance_accent", 0), onOpen = { category = it.name })
+                        null -> LuminaSettingsHub(mode, prefs, setMode, onChanged, onOpen = { category = it.name })
 
                         LuminaPage.Appearance -> LuminaSection {
                             LuminaChoices("Theme", listOf("System", "Light", "Dark", "AMOLED"), mode, setMode)
@@ -148,6 +148,9 @@ internal fun LuminaSettingsScreen(
                     Spacer(Modifier.height(16.dp))
                 }
             }
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                HomeDock(selected = 2, onHome = onBack, onLibrary = onLibrary, onSettings = {})
+            }
         }
     }
     when (sheet) {
@@ -169,40 +172,45 @@ private enum class LuminaPage(val title: String, val detail: String, val icon: M
 }
 
 @Composable
-private fun LuminaSettingsHub(mode: Int, accent: Int, onOpen: (LuminaPage) -> Unit) {
+private fun LuminaSettingsHub(
+    mode: Int,
+    prefs: SharedPreferences,
+    setMode: (Int) -> Unit,
+    onChanged: () -> Unit,
+    onOpen: (LuminaPage) -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
-    Text("Personalize Lumina", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
-        modifier = Modifier.padding(start = 2.dp, bottom = 2.dp))
-    val theme = listOf("System","Light","Dark","AMOLED").getOrElse(mode) { "System" }
-    Surface(onClick = { onOpen(LuminaPage.Appearance) }, modifier = Modifier.fillMaxWidth().clearAndSetSemantics {
-        contentDescription = "Appearance"
-        role = Role.Button
-        onClick { onOpen(LuminaPage.Appearance); true }
-    }, shape = RoundedCornerShape(18.dp), color = colors.surfaceContainer) {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                LuminaMark(Mark.Brightness, colors.primary, Modifier.size(26.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Appearance", style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
-                    Text("Theme · $theme", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                }
-                LuminaMark(Mark.ChevronRight, colors.onSurfaceVariant, Modifier.size(18.dp))
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                LuminaThemeSwatch("Dark", luminaAppScheme(true, accent, mode == 3), mode == 2 || mode == 3, Modifier.weight(1f))
-                LuminaThemeSwatch("Light", luminaAppScheme(false, accent, false), mode == 1, Modifier.weight(1f))
-            }
+    Text("Appearance", style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("Dark", "Light", "System").forEachIndexed { index, label ->
+            val value = listOf(2, 1, 0)[index]
+            val active = mode == value || (index == 0 && mode == 3)
+            FilterChip(selected = active, onClick = { setMode(value) }, label = { Text(label) })
         }
     }
-    // One entry per actual settings category. These are not extra toggles.
+    Text("Playback", style = MaterialTheme.typography.titleMedium, color = colors.onSurface,
+        modifier = Modifier.padding(top = 8.dp))
+    LuminaToggle("Swipe gestures", prefs.getBoolean("gesture_master", true)) {
+        prefs.edit().putBoolean("gesture_master", it).apply(); onChanged()
+    }
+    LuminaToggle("Resume playback", prefs.getString("pro_resume_mode", "Last") != "Start") {
+        prefs.edit().putString("pro_resume_mode", if (it) "Last" else "Start").apply(); onChanged()
+    }
+    LuminaToggle("Background play", prefs.getBoolean("pro_background_allowed", false)) {
+        prefs.edit().putBoolean("pro_background_allowed", it).apply(); onChanged()
+    }
+    Text("Language and subtitles", style = MaterialTheme.typography.titleMedium, color = colors.onSurface,
+        modifier = Modifier.padding(top = 8.dp))
+    LuminaCategoryTile(LuminaPage.Captions, "App language · subtitle style") { onOpen(LuminaPage.Captions) }
+    Text("More settings", style = MaterialTheme.typography.titleMedium, color = colors.onSurface,
+        modifier = Modifier.padding(top = 8.dp))
     listOf(
-        LuminaPage.Library to "Layout, thumbnails & folders",
-        LuminaPage.Playback to "Resume, speed & rotation",
-        LuminaPage.Audio to "Equalizer, volume & background audio",
-        LuminaPage.Captions to "Subtitle language & style",
-        LuminaPage.Controls to "Gestures, timeline & transport",
-        LuminaPage.Popups to "Transparency, blur & panel colors",
-        LuminaPage.Privacy to "Lock, incognito & local backup",
+        LuminaPage.Library to "Folders, videos and library layout",
+        LuminaPage.Playback to "Speed, skip, autoplay and rotation",
+        LuminaPage.Audio to "Audio tracks and equalizer",
+        LuminaPage.Controls to "Player controls and gesture sensitivity",
+        LuminaPage.Popups to "Transparency, blur and panel styling",
+        LuminaPage.Privacy to "App lock, history and data backup",
     ).forEach { (page, detail) -> LuminaCategoryTile(page, detail) { onOpen(page) } }
     Text("Changes save automatically · Offline", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
         modifier = Modifier.padding(horizontal = 2.dp, vertical = 8.dp))
