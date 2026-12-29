@@ -331,8 +331,14 @@ print(f"Verified: floating controls leave {1-changed:.2%} of video pixels unobsc
 PYPLATES
 adb shell input tap "$((w / 4))" "$((h / 2))"
 find_label 'Play'
+# Wait for each accessibility action instead of reading a stale UI dump.
+# On the Android 11 emulator, the transport can appear one frame before
+# the remaining player actions are published to the accessibility tree.
+find_label 'Lock controls'
 lock=$(node_center 'Lock controls')
+find_label 'Playback options'
 gear=$(node_center 'Playback options')
+find_label 'Rotate video or screen'
 rotate=$(node_center 'Rotate video or screen')
 adb shell input tap $gear
 read -r grid_x grid_y <<< "$(find_label 'Playback options panel')"
