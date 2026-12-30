@@ -476,6 +476,7 @@ adb shell settings put system user_rotation 0
 adb shell am instrument -w -e themeFixture 2 -e themeAccent 0 com.lumina.player/.SettingsBackupInstrumentation | grep -F 'Theme fixture ready: 2'
 adb shell am instrument -w -e homePreview true com.lumina.player/.LibraryFixtureInstrumentation | grep -F 'Published 3 preview folders'
 start_intent -a android.intent.action.MAIN
+tap_label 'Home tab'
 find_label 'Continue watching'
 adb exec-out screencap -p > dist/screenshots/25-soft-home-populated.png
 tap_label 'Library tab'
