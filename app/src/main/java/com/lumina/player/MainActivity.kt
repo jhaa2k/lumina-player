@@ -823,12 +823,6 @@ private fun Library(mode: Int, recent: RecentVideo?, library: ProLibraryStore, b
                             LibraryMessage("No matching videos", "Open Folders to manage hidden folders or filters.", "Clear filters") { query = ""; resetFilters() }
                         }
                     } else if (homePage) {
-                        if (recent != null) item(key = "home-featured", span = { GridItemSpan(maxLineSpan) }) {
-                            val resumeVideo = results.firstOrNull { it.uri == recent.uri }
-                            LibraryResumeCard(recent, resumeVideo, thumbnails) {
-                                play(recent.uri, recent.title, recent.position)
-                            }
-                        }
                         item(key = "home-recent", span = { GridItemSpan(maxLineSpan) }) {
                             Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text("Continue watching", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
@@ -850,18 +844,29 @@ private fun Library(mode: Int, recent: RecentVideo?, library: ProLibraryStore, b
                             }
                         }
                         item(key = "home-play-link", span = { GridItemSpan(maxLineSpan) }) {
-                            Surface(onClick = { showLinkDialog = true }, modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(18.dp), color = Color.Transparent) {
-                                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                    Box(Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1C1C24)),
-                                        contentAlignment = Alignment.Center) {
-                                        LuminaMark(Mark.Link, Color(0xFFB8F36B), Modifier.size(25.dp))
-                                    }
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text("Play from link", style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
-                                        Text("Paste a video URL to stream", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                Surface(
+                                    onClick = { showLinkDialog = true },
+                                    modifier = Modifier.widthIn(max = 280.dp).fillMaxWidth(),
+                                    shape = RoundedCornerShape(28.dp),
+                                    color = Color(0xFF1C1C24),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .5f)),
+                                ) {
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(11.dp),
+                                    ) {
+                                        Box(
+                                            Modifier.size(38.dp).clip(RoundedCornerShape(13.dp)).background(Color(0xFF292B31)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            LuminaMark(Mark.Link, Color(0xFFB8F36B), Modifier.size(19.dp))
+                                        }
+                                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                            Text("Play from link", style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
+                                            Text("Paste a video URL", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                                        }
                                     }
                                 }
                             }
@@ -1982,6 +1987,44 @@ private fun PlayerScreen(
                     }
                 },
             )
+        }
+        if (!pip && !locked && !playbackFailed && controlsVisible && !popupActive) {
+            Surface(
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 94.dp)
+                    .fillMaxWidth(.92f).widthIn(max = 340.dp),
+                shape = RoundedCornerShape(28.dp),
+                color = Color(0xE61C1C24),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .12f)),
+                shadowElevation = 8.dp,
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LuminaMark(Mark.Brightness, Color(0xFFFFD36A), Modifier.size(17.dp))
+                        Slider(
+                            value = brightness.coerceIn(0f, 1f),
+                            onValueChange = ::changeBrightness,
+                            valueRange = 0f..1f,
+                            modifier = Modifier.weight(1f).height(28.dp),
+                        )
+                    }
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LuminaMark(Mark.Sound, Color(0xFFB8F36B), Modifier.size(17.dp))
+                        Slider(
+                            value = volumeState.level.coerceIn(0f, volumeState.maximum.coerceAtLeast(0.01f)),
+                            onValueChange = ::changeVolume,
+                            valueRange = 0f..volumeState.maximum.coerceAtLeast(0.01f),
+                            enabled = !volumeState.systemFixed,
+                            modifier = Modifier.weight(1f).height(28.dp),
+                        )
+                    }
+                }
+            }
         }
         val overlay = hud
         if (overlay != null && !locked && !playbackFailed && !pip && !popupActive) {
