@@ -12,7 +12,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -50,8 +49,8 @@ internal fun HomeDock(
                 val active = selected == index
                 Surface(
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                        .clickable(onClick = action)
-                        .semantics { contentDescription = "$label tab"; selected = active; role = Role.Tab },
+                        .clickable(role = Role.Tab, onClick = action)
+                        .semantics { contentDescription = "$label tab" },
                     shape = RoundedCornerShape(24.dp),
                     color = if (active) Color.White else Color.Transparent,
                 ) {
