@@ -2015,6 +2015,10 @@ private fun PlayerScreen(
                         if (!luminaShareVideos(ctx, listOf(uri))) feedback("This video couldn’t be shared")
                     }
                     LuminaTouchLock(false, chrome) { setTouchLock(true) }
+                    LuminaVideoActionMark(Mark.Rotate, "Rotate video or screen", chrome.ink) {
+                        showOverlay()
+                        showRotate = true
+                    }
                     LuminaVideoActionMark(Mark.Settings, "Playback options", chrome.ink) {
                         showOverlay()
                         showPlayerMenu = true
@@ -2085,9 +2089,8 @@ private fun PlayerScreen(
                 ).filterNot { it.label in toolbarLabels })
                 LuminaPanelSection("Display", buildList {
                     if ("Brightness and volume" !in toolbarLabels) add(LuminaPanelOption(Mark.Brightness, "Brightness and volume") { closeMenu(); showPictureSound = true })
-                    // These actions already have permanent toolbar buttons; only add a menu fallback on a narrow screen.
+                    // Rotation is always available from the player toolbar.
                     if (narrowToolbar) {
-                        add(LuminaPanelOption(Mark.Rotate, "Rotate video or screen") { closeMenu(); showRotate = true })
                         add(LuminaPanelOption(if (immersive) Mark.Collapse else Mark.Expand, if (immersive) "Exit fullscreen" else "Fullscreen") { closeMenu(); immersive = !immersive })
                     }
                 })
