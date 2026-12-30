@@ -144,6 +144,9 @@ adb shell pm grant com.lumina.player android.permission.READ_EXTERNAL_STORAGE
 adb shell am instrument -w com.lumina.player/.LibraryFixtureInstrumentation | tee "$fixture/seed.log"
 grep -F 'Published 2 fixture videos' "$fixture/seed.log"
 start_intent -a android.intent.action.MAIN
+# The earlier library checks intentionally leave the app on the Videos page.
+# Navigate explicitly to Home before asserting its Continue watching section.
+tap_label 'Home tab'
 find_label 'Continue watching'
 adb exec-out screencap -p > dist/screenshots/00-reference-home.png
 tap_label 'Library tab'
