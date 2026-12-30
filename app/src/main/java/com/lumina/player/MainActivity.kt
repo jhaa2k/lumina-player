@@ -2015,6 +2015,10 @@ private fun PlayerScreen(
                         if (!luminaShareVideos(ctx, listOf(uri))) feedback("This video couldn’t be shared")
                     }
                     LuminaTouchLock(false, chrome) { setTouchLock(true) }
+                    LuminaVideoActionMark(Mark.Settings, "Playback options", chrome.ink) {
+                        showOverlay()
+                        showPlayerMenu = true
+                    }
                     LuminaVideoActionMark(Mark.Back, "Back to library", chrome.ink, onBack)
                 }
                 }
