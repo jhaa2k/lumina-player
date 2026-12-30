@@ -1,7 +1,6 @@
 package com.lumina.player
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -10,7 +9,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,9 +46,10 @@ internal fun HomeDock(
             destinations.forEachIndexed { index, (label, icon, action) ->
                 val active = selected == index
                 Surface(
+                    onClick = action,
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                        .clickable(role = Role.Tab, onClick = action)
                         .semantics { contentDescription = "$label tab" },
+                    enabled = true,
                     shape = RoundedCornerShape(24.dp),
                     color = if (active) Color.White else Color.Transparent,
                 ) {
