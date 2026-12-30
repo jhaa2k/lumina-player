@@ -3,8 +3,6 @@ package com.lumina.player
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -14,6 +12,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -43,7 +42,7 @@ internal fun HomeDock(
         shadowElevation = 8.dp,
     ) {
         Row(
-            Modifier.selectableGroup().padding(5.dp),
+            Modifier.padding(5.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -51,8 +50,8 @@ internal fun HomeDock(
                 val active = selected == index
                 Surface(
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                        .selectable(active, role = Role.Tab, onClick = action)
-                        .semantics { contentDescription = "$label tab" },
+                        .clickable(onClick = action)
+                        .semantics { contentDescription = "$label tab"; selected = active; role = Role.Tab },
                     shape = RoundedCornerShape(24.dp),
                     color = if (active) Color.White else Color.Transparent,
                 ) {
